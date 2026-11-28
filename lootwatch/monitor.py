@@ -959,8 +959,10 @@ class Monitor:
             if verdict.needs_trusted_link:
                 return
             if strange_host:
-                # Possibly a look-alike shop: show it, quietly, and say why.
-                verdict.tier = verdict.max_tier = TIER_NORMAL
+                # Possibly a look-alike shop: show it, and say why; quietly, unless a channel you marked
+                # posted it (a brand's own site: "RARE RABBIT Loot : Free Shopping", DV Offers, 27 Nov 2026).
+                cap = TIER_HIGH if marked else TIER_NORMAL
+                verdict.tier, verdict.max_tier = min(verdict.tier, cap), min(verdict.max_tier, cap)
                 verdict.flags.append(f"link goes to {strange_host}, not a known store - check before you pay")
             else:
                 # We simply could not tell (short link timed out, ...): do not bury it, do not shout either.

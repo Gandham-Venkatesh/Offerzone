@@ -42,18 +42,23 @@ DesidimeHot                   # DesiDime handpicked (18K)
 # --- invite-only: read only when a Telegram account is set up (README: "Invite-only channels").
 #     The "!" marks a loot channel: its own word for a deal is believed. Every post of it that links
 #     into a shop is pushed, a quick-commerce or fashion-app loot loudly, and a "big loot" with a
-#     shop link at max priority. Card, loan and referral promotions and adverts for other channels
-#     still never are. Any channel can be marked this way.
+#     shop link at max priority. A loot whose link leads to the own site of the brand its opening line
+#     names ("RARE RABBIT Loot : Free Shopping", thehouseofrare.com) is pushed loudly too, with a warning
+#     to check the address. Card, loan and referral promotions, sign-up pages and adverts for other
+#     channels still never are. Any channel can be marked this way.
 #     A "?" puts a channel on trial instead: it is read (and joined) like the rest, every post goes to
 #     the log with what the rules would make of it, and nothing is pushed.
 ! https://t.me/+7rHGiXC8TnsxN2I9 # Offerzone (3.9M)
-#     Offerzone itself has posted nothing since about 8 Nov 2026 (its newest post was 17.5 days old on 26 Nov);
-#     kept in case it starts again. Offerzone Tricks below is the one that posts.
+#     Offerzone posts only when something big comes up (the Nothing Phone at ₹400), sometimes weeks apart
+#     (17.5 days on 26 Nov 2026): the main thing to catch, never to drop for being quiet. Same for PD Tricks.
 ! https://t.me/+uV5wcTkUWJEwM2Y1 # Offerzone Tricks (3.0M)
 ! https://t.me/+S1zaVBoakn3KkBbY # DV Offers (63K)
 #     DV Offers: quick-commerce and food loots, added 25 Nov 2026 at the owner's request: its "BigBasket Loot:
 #     Upto 98% Off On Society Tea" came 3-4 minutes before Offerzone Tricks'. The owner's own account is in it,
 #     so it is found by its name in the login's chat list.
+! https://t.me/+9MtPJAnaAnBkMmU1 # PD Tricks (84K)
+#     PD Tricks: tricks, bugs and price errors (Premium Deals' tricks channel). Like Offerzone it posts rarely,
+#     only when something big comes up (the owner, 28 Nov 2026), so it is marked and read every 5 seconds.
 
 # --- invite-only, on trial since 25 Nov 2026, judged like any channel (not marked). The login joins an
 #     invite link it is not in, muted and archived, once a look at the link shows a broadcast channel (never
@@ -80,8 +85,7 @@ swiggyLoots                   # Swiggy / Blinkit / Zepto / BigBasket loots (6K)
 #       (t.me/+S10mjKiu1xNjNzZl) repost the same stream of ordinary Amazon deals, nothing our rules push;
 #       Dealdost (t.me/+6c3lXEpYo5U3Njc1) and Offerzone 2.0 (t.me/+LQ3FigpMfmAyZGJl, also t.me/+AqIAH4O7egMyNzU1)
 #       call ordinary deals "Loot", minutes after other channels, and Dealdost adds card adverts;
-#       t.me/+sX1Ht4p33nFjZDE1 no longer works; PD Tricks (t.me/+9MtPJAnaAnBkMmU1), on trial for a day: its
-#       newest post was 18 days old on 26 Nov 2026
+#       t.me/+sX1Ht4p33nFjZDE1 no longer works
 #     checked on 25 Nov 2026 and left out, from about 50 more: quiet for weeks or years (most of the big
 #       ones moved to the invite links above, or to WhatsApp): dealspoint, dealdost, PremiumLootDeals,
 #       nonstopdeals, dealblast, quickdealsx_quick_deals, Cheapestdeals247, pricebefore, Freekalooto, magiXdeals,

@@ -1175,8 +1175,7 @@ class TheDaysNoise(unittest.TestCase):
         # Free is still worth it; and a charger or a power bank that comes with a cable is not a cable.
         self.assertEqual(evaluate_text("Type C to Type C Cable Loot @ ₹1 https://amzn.to/x", self.s, links=self.link).tier,
                          TIER_HIGH)
-        self.assertEqual(evaluate_text("Samsung 45W Travel Adaptor (Without Cable) @ ₹199 (MRP ₹4,999)", self.s).tier,
-                         TIER_URGENT)
+        # (A charger itself is cable-like gear since 28 Nov 2026: see test_usb_gear_is_blocked_like_cables.)
         self.assertEqual(evaluate_text("Ambrane 20000mAh Power Bank with built-in cable @ ₹199 (MRP ₹4,999)", self.s).tier,
                          TIER_URGENT)
         # A post listing several deals keeps the ones that are not cables.
@@ -1206,6 +1205,85 @@ class TheDaysNoise(unittest.TestCase):
         self.assertIsNone(evaluate_text("Wayona Type C to Type C Fast Charging Cable 65W for iPhone 16 @ ₹319 (MRP ₹1,099)", s,
                                         links=self.link))
         self.assertEqual(evaluate_text("boAt cable @ ₹99\niPhone 16 Pro @ ₹9,900", s).label, "Trap hit")
+
+    def test_usb_gear_is_blocked_like_cables_unless_free(self):
+        # "boAt Type C Swift Lynk 3 in 1 USB Hub" at ₹299 on 28 Nov 2026: "a USB cable, again".
+        self.assertIsNone(evaluate_tracked("boAt Type C Swift Lynk 3 in 1 USB Hub (Silver)", 299, 858, self.s, low=299))
+        for text in ("20W Universal USB-C Fast Charger | PD Wall Adapter compatible for iPhone @ ₹99 (MRP ₹2,990)",
+                     "Samsung Galaxy 45W Travel Adaptor (Without Cable) @ ₹199 (MRP ₹4,999)",
+                     "SanDisk MobileMate USB 3.0 Card Reader @ ₹99 (MRP ₹1,999)",
+                     "Portronics OTG Adapter Type C to USB @ ₹49 (MRP ₹999)"):
+            with self.subTest(text=text):
+                self.assertIsNone(evaluate_text(text, self.s, links=self.link))
+        self.assertEqual(evaluate_text("Type C USB Hub Loot @ ₹1 https://amzn.to/x", self.s, links=self.link).tier, TIER_HIGH,
+                         "free is still worth it")
+        for text in ("Philips OneBlade Trimmer with charging adapter @ ₹199 (MRP ₹4,999)",
+                     "Ambrane 20000mAh Power Bank @ ₹199 (MRP ₹4,999)",
+                     "Lenovo IdeaPad Slim 3 Laptop with 65W charger @ ₹4,999 (MRP ₹74,999)"):
+            with self.subTest(text=text):
+                self.assertIsNotNone(evaluate_text(text, self.s))
+
+    def test_a_stylus_for_an_ipad_is_no_ipad(self):
+        # Rang as a trap hit on "ipad" at max priority on 28 Nov 2026: the later mentions sat in its
+        # list of the models it fits, past the reach of "Compatible With".
+        s = make_settings("ipad | 6000\n")
+        text = ("🔥 Aboutthefit Atf Stylus Pen For Ipad With Palm Rejection & Magnetic Design,Active Stylus Compatible With "
+                "(2018-2021) Apple Ipad 6Th-9Th Gen/Ipad Pro 11''&12.9''/Ipad Mini 5Th/Ipad Air 3Rd 4Th Gen-White\n\n"
+                "✅ Deal Price: ₹699\n\n❌ MRP: ₹4,999\n\n🛒 https://amzn.to/4trEwyr")
+        verdict = evaluate_text(text, s, links=["https://amzn.to/4trEwyr"])
+        self.assertNotEqual(verdict.label if verdict else "", "Trap hit")
+        self.assertEqual(evaluate_text("Apple iPad 10th Gen (Wi-Fi, 64GB) @ ₹4,999 (MRP ₹34,900)", s).label, "Trap hit")
+
+    def test_a_beauty_apps_loot_at_an_ordinary_price_is_no_loot(self):
+        # Fourteen "Nykaa Loot" pushes in three hours on 27 Nov 2026, cosmetics at their ordinary prices.
+        for text in ("Nykaa Loot: Cetaphil Gentle Skin Cleanser For Normal, Dry Skin (118ml) @ ₹344 https://nykaa.com/x",
+                     "Nykaa Loot : Season's Hottest Offers at Upto 60% Off. https://nykaa.com/sale"):
+            with self.subTest(text=text):
+                self.assertIsNone(evaluate_text(text, self.s, links=[text.rsplit(" ", 1)[-1]]))
+        verdict = evaluate_text("Nykaa Loot: Lakme Kajal @ ₹49 https://nykaa.com/y", self.s, links=["https://nykaa.com/y"])
+        self.assertIsNotNone(verdict, "a few rupees is still a loot")
+
+    def test_health_checkups_and_referral_codes_are_no_loots(self):
+        self.assertIsNone(evaluate_text("MediBuddy Maha Loot : Flat 87% off on Full Body Checkup @ ₹749 (MRP ₹5,900)", self.s,
+                                        links=self.link))
+        self.assertIsNone(evaluate_text("Loot @ ₹10\nLink :) http://tinyurl.com/myjbmb86 refCode LTEY13", self.s,
+                                        links=["http://tinyurl.com/myjbmb86"]))
+
+    def test_an_unreal_usual_price_for_a_cheap_thing_is_not_max_priority(self):
+        # "Parachute Advanced Jasmine Coconut Hair Oil (45ml Bottle)" at ₹20, "usually ₹3,469", 27 Nov 2026.
+        verdict = evaluate_tracked("Parachute Advanced Jasmine Coconut Hair Oil (45ml Bottle)", 20, 3469, self.s, low=20,
+                                   new_low=True)
+        self.assertEqual(verdict.tier, TIER_NORMAL)
+        self.assertIn("its usual price looks unreal", verdict.reason)
+        self.assertEqual(evaluate_tracked("HP Victus Gaming Laptop (16GB/512GB)", 400, 64990, self.s, low=400,
+                                          new_low=True).tier, TIER_URGENT, "a laptop at a few hundred is the price error")
+
+    def test_watch_cases_and_tv_bezels_are_accessories(self):
+        self.assertIsNone(evaluate_tracked("Fire-Boltt Phoenix Pro SNAP3D Case Set Your Style Free | 11 Colors", 41, 652,
+                                           self.s, low=41, new_low=True))
+        verdict = evaluate_tracked("Samsung The Frame TV 65 inch Bezel (Teak Color, VG-SCFA65TKBXL)", 1899, 7430, self.s,
+                                   low=1899, new_low=True)
+        self.assertEqual(verdict.tier, TIER_NORMAL)
+
+    def test_a_marked_channels_loot_on_a_brands_own_site_rings(self):
+        # "RARE RABBIT Loot : Free Shopping" from DV Offers was dropped on 27 Nov 2026: its link led to
+        # thehouseofrare.com, the brand's own shop, no store the monitor knows.
+        text = "RARE RABBIT Loot : Free Shopping Worth ₹500\nOpen below link and sort by low to high\nhttps://thehouseofrare.com/x"
+        links = ["https://thehouseofrare.com/x"]
+        verdict = evaluate_text(text, self.s, links=links, loot_channel=True)
+        self.assertEqual(verdict.tier, TIER_HIGH)
+        self.assertIn("it leads to thehouseofrare.com, a site the monitor does not know", verdict.reason)
+        self.assertFalse(verdict.needs_store_link)
+        self.assertIsNone(evaluate_text(text, self.s, links=links), "from an unmarked channel: not pushed")
+        self.assertIsNone(evaluate_text("Udemy Loot: free course https://www.udemy.com/course/x", self.s,
+                                        links=["https://www.udemy.com/course/x"], loot_channel=True))
+        # Not a "claim your cash" page, even one named in the post.
+        scam = ("🧨Claim Booster : https://claimbooster.buzz/AI/?id=727087\nLoot With All Paytm Numbers 😉\n"
+                "📯If Already Registered")
+        self.assertIsNone(evaluate_text(scam, self.s, links=["https://claimbooster.buzz/AI/?id=727087"], loot_channel=True))
+        # An Amazon deal that quotes Nykaa's price is no Nykaa loot.
+        self.assertIsNotNone(evaluate_text("Loot : Salt. Oral Care Gulmarg Natural Mouth Spray @449.\nhttps://amzn.to/4zJSxcl"
+                                           "\nPC : Nykaa Selling @878", self.s, links=["https://amzn.to/4zJSxcl"]))
 
     def test_lego_is_never_pushed(self):
         # "LEGO Speed Champions Dodge Challenger SRT Hellcat" at ₹319 rang at max priority day after day.

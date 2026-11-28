@@ -55,7 +55,7 @@ _ACCESSORY_ADJACENT = re.compile(r"\b" + _ACCESSORY_WORDS + r"\s+(?:(?:apple|sam
 # is what the thing fits. The names may be a list; a price mark or a sentence end closes it.
 _LINKED = re.compile(
     r"\b(?P<link>for|compatible(?:\s+(?:with|for))?|works?\s+with|made\s+for|designed\s+for|fits|suitable\s+for"
-    r"|supports?)\b[^@₹:;!?\n]{0,70}$",
+    r"|supports?)\b[^@₹:;!?\n]{0,110}$",
     re.I,
 )
 _FOR_WHAT = re.compile(r"\b(?:for|compatible|works?\s+with|fits|suitable)\b", re.I)
@@ -143,6 +143,11 @@ def is_accessory(text: str, keyword_start: int, keyword_end: Optional[int] = Non
         return True
     if _ACCESSORY_ADJACENT.search(before) or _ACCESSORY_MAKERS.search(before):
         return True
+    # "Stylus Pen For Ipad ..., Compatible With Apple Ipad 6Th-9Th Gen/Ipad Pro/Ipad Air" rang as an iPad
+    # at ₹699 on 28 Nov 2026: once the line has named an accessory for the device, every later mention
+    # of the device is that accessory's list of what it fits.
+    if _ACCESSORY_FOR.search(before):
+        return True
     # "Charger for iPhone, iPad & AirPods", "Stand compatible with iPhone, iPad": everything the
     # link word introduces, up to the next price or sentence end, is what the thing fits.
     # "Lowest price ever for iPhone 16" is still the phone: nothing is named before its "for".
@@ -220,7 +225,10 @@ _PHONE_CASE = re.compile(
     r"|leather\s+wallet|wallet)\s+(?:case|cover)s?\b"
     r"|\b(?:case|cover|pouch|sleeve|skin)s?\s+(?:(?:for|compatible\s+with)\s+)?(?:the\s+)?(?:apple\s+|samsung\s+)?" + _PHONES +
     r"|\b" + _PHONES + r"\b[^\n|,]{0,40}?(?<!free\s)(?<!with\s)(?<!charging\s)(?<!\+\s)\b(?:case|cover|bumper|pouch)s?\b"
-    r"|\bscreen\s*(?:guard|protector)s?\b|\btempered\s+glass\b|\bcamera\s+lens\s+protector\b",
+    r"|\bscreen\s*(?:guard|protector)s?\b|\btempered\s+glass\b|\bcamera\s+lens\s+protector\b"
+    # Smartwatch cases: "Fire-Boltt Phoenix Pro SNAP3D Case" at ₹41 rang at high priority on 27 Nov 2026.
+    r"|\b(?:fire-?boltt|noise|colorfit|amazfit|apple\s+watch|galaxy\s+watch|smart\s?watch|watch)\b[^\n|,]{0,40}?"
+    r"(?<!free\s)(?<!with\s)(?<!charging\s)\b(?:case|cover|bumper)s?\b",
     re.I)
 
 
@@ -249,7 +257,12 @@ def is_printer_ink(text: str) -> bool:
 # Cables of any kind, and the things made for them (protectors, organisers): the owner wants none
 # unless free ("Type C to Type C" cables at 71% and 95% off rang at max priority on 24-25 Nov 2026).
 # A charger, an extension board or earphones that come with a cable are not cables.
-_CABLE = re.compile(r"\b(?:cables?|cords?)\b", re.I)
+# The same for the gear that goes with cables: USB hubs, adapters and converters, card readers,
+# dongles and chargers ("boAt Type C Swift Lynk 3 in 1 USB Hub" at ₹299, 28 Nov 2026: "a USB cable,
+# again", said the owner).
+_CABLE = re.compile(r"\b(?:cables?|cords?|(?:usb|usb[- ]?c|type[- ]?c|multiport|\d[- ]in[- ]1)\s+hubs?|otg"
+                    r"|card\s+readers?|dongles?|converters?|adapt[eo]rs?|chargers?|charging\s+(?:bricks?|blocks?|heads?))\b",
+                    re.I)
 _CABLE_OF_ANOTHER = re.compile(r"\b(?:with|without|w/o|includes?|including|built[- ]in|detachable)\b[^\n,|]{0,30}$",
                                re.I)
 _CABLE_NOT_IN = re.compile(r"^\s*[()]?\s*(?:not\s+included|sold\s+separately|free\b|included|in\s+(?:the\s+)?box"
@@ -330,7 +343,10 @@ _SERVICE = re.compile(
     r"|apple\s+(?:music|tv\+?)|prime\s+video)\b[^\n]{0,40}?\b(?:premium|plan|membership|subscription|free|months?)\b"
     r"|\b(?:tata\s?play|tata\s?sky|dish\s?tv|d2h|sun\s+direct|airtel\s+(?:dth|digital\s+tv|xstream))\b"
     r"|\bdine\s?out\b|\btable\s+booking\b"
-    r"|\bstay\s?cations?\b|\bholiday\s+packages?\b|\b(?:hotel|resort)\s+stays?\b",  # "Dinner & Staycation", 22 Nov 2026
+    r"|\bstay\s?cations?\b|\bholiday\s+packages?\b|\b(?:hotel|resort)\s+stays?\b"  # "Dinner & Staycation", 22 Nov 2026
+    # "MediBuddy Maha Loot : Flat ... ₹749 (MRP ₹5,900)", three channels on 28 Nov 2026: a health checkup.
+    r"|\bmedibuddy\b|\b(?:full\s+)?body\s+check-?ups?\b|\bhealth\s+check-?ups?\b|\blab\s+tests?\b"
+    r"|\bdoctor\s+consultations?\b",
     re.I)
 # "Echo Dot @ ₹2,499 with free 6 months of Amazon Music subscription": a product that comes with a
 # service is still a product.
@@ -399,7 +415,7 @@ def evaluate_text(text: str, settings: Settings, links: Sequence[str] = (),
         return None  # a gym membership, for one who asked for gym deals, is judged as any deal
     verdict = _judge(parsed, settings) or _quick_commerce(parsed, settings, hosts)
     if loot_channel:
-        verdict = loot_channel_verdict(parsed, verdict, hosts)
+        verdict = loot_channel_verdict(parsed, verdict, hosts, text=text, links=links)
     return _cable_unless_free(_unmuted(_hedge(_favoured(verdict, parsed.text, settings), parsed), parsed.text, settings),
                               parsed.text, parsed)
 
@@ -456,6 +472,54 @@ _SOCIAL = ("instagram.com", "youtube.com", "youtu.be", "facebook.com", "fb.com",
            "whatsapp.com", "wa.me", "play.google.com", "apps.apple.com", "telegram.org")
 
 
+# Sites that are no shop whatever a loot channel says of them: courses, forms, the app stores.
+_NOT_SHOPS = ("udemy.com", "coursera.org", "forms.gle", "docs.google.com", "google.com", "linktr.ee")
+# A link to sign up, join or install something is no shop either ("91 CLUB BIGGEST LOOT", a betting
+# app's /register?invitationCode=..., or Offerzone.in/telegram, a folder of channels).
+_SIGNUP_URL = re.compile(r"register|invit|refer|sign[-_]?up|/join|telegram|whatsapp|download|\.apk\b|install", re.I)
+_NOT_A_BRAND = {"loot", "loots", "deal", "deals", "offer", "offers", "free", "shopping", "biggest", "mega", "super",
+                "product", "products", "worth", "sale", "flat", "upto", "grab", "fast", "hurry", "link", "check",
+                "open", "below", "price", "prices", "items", "store", "shop", "online", "official", "brand", "coupon",
+                "code", "apply", "black", "friday", "alert", "huge", "bumper", "massive", "crazy", "insane", "join"}
+
+
+# Address endings that real brand shops hardly use and "claim your cash" pages do: "Claim Booster :
+# https://claimbooster.buzz/... Loot With All Paytm Numbers".
+_ODD_TLDS = ("buzz", "xyz", "top", "click", "icu", "site", "online", "live", "win", "bet", "vip", "loan", "work",
+             "rest", "fun", "monster", "cfd", "sbs", "lol", "cyou")
+_CLAIM_SCAM = re.compile(r"\bpaytm\s+numbers?\b|\ball\s+paytm\b|\bclaim\s+(?:booster|cash|now)\b"
+                         r"|\bearn\s+(?:money|cash|daily)\b|\bregistered\b", re.I)
+
+
+def _brand_sites(text: str, links: Sequence[str]) -> List[str]:
+    """Links to a website the monitor does not know, named in the post's opening line next to the word
+    loot: a brand's own shop ("RARE RABBIT Loot : Free Shopping" and thehouseofrare.com). Never a page
+    to sign up, join or install something, an odd address ending, a "claim your cash" post, or a
+    Telegram, social, payment, bank or course site."""
+    from .links import classify_host, host_of
+
+    def listed(host: str, names: Sequence[str]) -> bool:
+        return any(host == name or host.endswith("." + name) for name in names)
+
+    if _CLAIM_SCAM.search(text):
+        return []
+    opening = next((line for line in re.sub(r"https?://\S+", " ", text).splitlines() if re.search(r"[A-Za-z]", line)), "")
+    if not (_LOOT_WORD.search(opening) or _BIG_LOOT.search(opening)):
+        return []
+    words = {word for word in re.findall(r"[a-z]{4,}", opening.lower()) if word not in _NOT_A_BRAND}
+    found: List[str] = []
+    for link in links:
+        host = host_of(link)
+        if (not host or classify_host(host) != "unknown" or listed(host, _SOCIAL + _NOT_SHOPS)
+                or listed(host, FINANCE_DOMAINS) or is_payment_app(host) or _SIGNUP_URL.search(link)
+                or host.rsplit(".", 1)[-1] in _ODD_TLDS):
+            continue
+        name = re.sub(r"^(?:www\d?|m|shop|store)\.", "", host).split(".")[0]
+        if any(word in name for word in words) and host not in found:
+            found.append(host)
+    return found
+
+
 def _shop_hosts(hosts: Sequence[str]) -> List[str]:
     """Hosts that are, or may lead to, a shop: stores, their short links, and generic short links."""
     from .links import classify_host
@@ -464,11 +528,18 @@ def _shop_hosts(hosts: Sequence[str]) -> List[str]:
             and not any(host == social or host.endswith("." + social) for social in _SOCIAL)]
 
 
-def loot_channel_verdict(parsed: ParsedText, verdict: Optional[Verdict], hosts: Sequence[str]) -> Optional[Verdict]:
+def loot_channel_verdict(parsed: ParsedText, verdict: Optional[Verdict], hosts: Sequence[str], text: str = "",
+                         links: Sequence[str] = ()) -> Optional[Verdict]:
     if verdict is not None and verdict.label == "App loot":
         verdict.tier = verdict.max_tier = TIER_HIGH  # "search this in Instamart": from such a channel, a strong hint
         return verdict
-    if not _shop_hosts(hosts):
+    shops = _shop_hosts(hosts)
+    # "RARE RABBIT Loot : Free Shopping" from DV Offers was dropped on 27 Nov 2026 because its link led to
+    # the brand's own site, which is no store the monitor knows. From a channel you marked, a loot that
+    # leads to the site of the brand the post names is pushed loudly, never at max priority, and the push
+    # says where it leads.
+    elsewhere = [] if shops else _brand_sites(text or parsed.text, links)
+    if not shops and not (elsewhere and (_LOOT_WORD.search(parsed.text) or _BIG_LOOT.search(parsed.text))):
         return verdict  # nothing to buy through this post; the ordinary rules have had their say
     text = parsed.text
     big = bool(_BIG_LOOT.search(text))
@@ -486,6 +557,8 @@ def loot_channel_verdict(parsed: ParsedText, verdict: Optional[Verdict], hosts: 
         tier, why = TIER_HIGH, "a deal from a channel you marked"
     if parsed.conditional and tier > TIER_HIGH:
         tier, why = TIER_HIGH, why + " (needs a qualifying purchase)"
+    if elsewhere:
+        tier, why = min(tier, TIER_HIGH), why + f" (it leads to {elsewhere[0]}, a site the monitor does not know)"
     if verdict is not None:
         if tier > verdict.tier:
             verdict.tier = tier
@@ -499,7 +572,7 @@ def loot_channel_verdict(parsed: ParsedText, verdict: Optional[Verdict], hosts: 
         return verdict
     price = priced[0] if priced else None
     return Verdict(tier, why + (f", at {fmt_inr(price)}" if price is not None else ""), price, None, 0.0,
-                   label="Big loot" if tier == TIER_URGENT else "Loot", max_tier=tier, needs_store_link=True)
+                   label="Big loot" if tier == TIER_URGENT else "Loot", max_tier=tier, needs_store_link=not elsewhere)
 
 
 def _hosts(links: Sequence[str]) -> List[str]:
@@ -519,6 +592,7 @@ _FINANCE_TEXT = re.compile(
     r"|\bpre-?approved\b|\bcredit\s+limits?\b|\b(?:good|high|huge|very\s+good)\s+limits?\b|\bcard\s+(?:approv\w*|applications?)\b"
     r"|\bgot\s+approved\b|\bapproved\s+(?:with|instantly|in\s+\d)|\bv-?kyc\b|\bcibil\b|\bcredit\s+score\b"
     r"|\brefer\s+\d+\b|\breferral\s+(?:loot|bonus|code|link|program\w*|offer)\b|\binvite\s+\d+\s+friends\b"
+    r"|\bref\s*code\b|\breferral\s*code\b"  # "Link :) http://tinyurl.com/... refCode LTEY13", 28 Nov 2026
     r"|\b(?:personal|instant|gold|business|home)\s+loans?\b|\bloan\s+(?:app|approval|up\s?to|offer)\b"
     r"|\b(?:scapia|onecard|one\s+card|uni\s+cards?|super\.money|jupiter\s+(?:card|money)|slice\s+(?:card|upi)"
     r"|kiwi\s+(?:card|upi)|fi\s+money|niyo\s+(?:card|global))\b",
@@ -694,6 +768,11 @@ def _price_loot(parsed: ParsedText, settings: Settings, hosts: Sequence[str]) ->
     if _BULLION.search(parsed.text):
         return None
     if price is not None:
+        if (app == "Nykaa" and price > _INSTANT_LOOT_PRICE
+                and (re.match(r"\W*nykaa", parsed.text, re.I) or any("nykaa" in host for host in hosts))):
+            # "Nykaa Loot: Cetaphil Gentle Skin Cleanser (118ml)" at ₹344, and thirteen more like it in three
+            # hours on 27 Nov 2026: a fashion or beauty app's "loot" at an ordinary price, nothing to go by.
+            return None
         if app is not None:
             tier = TIER_HIGH if app in _INSTANT_APPS else TIER_NORMAL
             return Verdict(tier, f"{app} loot post, no list price to check it against", price, None, 0.0,
@@ -900,6 +979,12 @@ def evaluate_tracked(title: str, price: float, usual: Optional[float], settings:
         # It has sold for less than this before, yet "usually" costs twenty times as much: the
         # average holds a seller's placeholder price (diapers at ₹255 that "usually cost" ₹21 lakh).
         return None
+    # "Parachute Advanced Jasmine Coconut Hair Oil (45ml)" at ₹20 "usually ₹3,469" rang at max priority on
+    # 27 Nov 2026: an average a hundred times the price of a cheap thing, with no list price to back it, is
+    # a placeholder in the tracker's records. Ordinary priority at most; a laptop or a phone at a few
+    # hundred rupees is still the price error the monitor is for.
+    unreal_usual = (called == "it usually costs" and price < UNREAL_USUAL_PRICE and reference >= UNREAL_USUAL_RATIO * price
+                    and not (mrp and mrp >= reference / 4) and not _BIG_TICKET_THING.search(title))
     if at_low and price <= settings.loot_price and drop >= settings.high_discount and saving >= GIVEAWAY_MIN_SAVING:
         # A few rupees for what usually costs far more: a give-away price or a price error, whatever
         # it saves ("Parachute Advansed Ayurvedic Hair Oil (300 ml)", 99% below its usual ₹190, was
@@ -945,6 +1030,8 @@ def evaluate_tracked(title: str, price: float, usual: Optional[float], settings:
         reason += f" (it has been as low as {fmt_inr(low)})"
         if tier < TIER_NORMAL:
             return None
+    if tier > TIER_NORMAL and unreal_usual:
+        tier, reason = TIER_NORMAL, reason + " (its usual price looks unreal for what it is)"
     if tier > TIER_NORMAL and (is_side_product(title) or is_spare(title)):
         # A filter, a brush roll, a pouch: worth knowing, never at high or max priority ("Electrolux
         # Washable Allergy Plus Hygiene S-Filter" rang at max priority on 24 Nov 2026).
@@ -954,7 +1041,11 @@ def evaluate_tracked(title: str, price: float, usual: Optional[float], settings:
 
 
 _SPARE = re.compile(r"\b(?:filters?|replacement|spare|refills?|brush\s+rolls?|roller\s+brush|extension\s+rod|mounts?"
-                    r"|adapters?\s+for|strap\s+for|cable\s+for)\b", re.I)
+                    r"|adapters?\s+for|strap\s+for|cable\s+for|bezels?)\b", re.I)  # "The Frame TV 65 inch Bezel", 27 Nov
+# A price drop to under this, from a "usual" price this many times as high, with no list price near the
+# usual one: the usual price is taken for a placeholder (see evaluate_tracked).
+UNREAL_USUAL_PRICE = 500.0
+UNREAL_USUAL_RATIO = 25.0
 
 
 def is_spare(title: str) -> bool:

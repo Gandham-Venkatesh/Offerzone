@@ -31,9 +31,10 @@ Each scan (default: every 60 seconds) it looks in four places:
    list of drops covers Amazon. Both are read every 20 seconds (lines marked `!` in `feeds.txt`).
    27 public Telegram channels are read from the web once a minute, or within seconds once the
    Telegram login has joined them (see "Invite-only channels"); so are the two big Offerzone
-   channels (Offerzone itself has posted nothing since about 8 November 2026; Offerzone Tricks
-   does), DV Offers (quick-commerce and food loots, often minutes ahead of Offerzone Tricks) and,
-   on trial since 26 November 2026, Instamart/Blinkit/Zepto, which only the login can read. Six other big channels that went private were joined, read and left out:
+   channels, PD Tricks (Offerzone and PD Tricks post rarely, weeks apart, only when something big
+   comes up: the Nothing Phone at ₹400), DV Offers (quick-commerce and food loots, often minutes
+   ahead of Offerzone Tricks) and, on trial since 26 November 2026, Instamart/Blinkit/Zepto, which
+   only the login can read. Six other big channels that went private were joined, read and left out:
    they repost the same deals as the public ones (notes in `channels.txt`). A loot a channel posts without a
    list price ("Loot @ ₹100", "BIG LOOT 😱") goes out at once at the ordinary priority (₹10 or
    less: high); if the price tracker lists the same Amazon or Flipkart product within the hour,
@@ -192,18 +193,24 @@ is not one of them.
 
 **Services never alert either:** memberships and subscriptions ("Get Free 1 Month Amazon Prime
 Membership" at ₹2, YouTube Premium, Swiggy One), TV packs (Tata Play, Dish TV, Airtel DTH),
-restaurant deals (Swiggy Dineout), and offers whose links lead only to a payment app (Paytm,
+restaurant deals (Swiggy Dineout), health checkups (MediBuddy), and offers whose links lead only to a payment app (Paytm,
 PhonePe; from a channel marked `!` these are still believed). A product that comes with a
 subscription ("Echo Dot with 6 months of Amazon Music") is still a product, and a membership for
 something on your favourites list (a gym) is judged like any deal. Staycations and holiday packages
 count as services too. Phone cases and pouches, printer ink and toner (a printer is still a printer),
-LEGO, and gold or jewellery "loots" never alert. Nor do **cables** of any kind (Type-C to Type-C,
-USB, Lightning, HDMI, LAN, power cords, and cable protectors and organisers), at any discount, unless
-they are free (₹1 or less). A charger, an extension board, earphones or a mouse that comes with a
-cable ("Wired Gaming Mouse | ... | 1.5M Paracord Cable") is not a cable, and a cable's line is never
-read as a trap's product ("Type C Cable for iPhone 16"). A spare part or accessory on the price tracker (a vacuum filter)
+smartwatch cases, LEGO, and gold or jewellery "loots" never alert. Nor do **cables** of any kind
+(Type-C to Type-C, USB, Lightning, HDMI, LAN, power cords, and cable protectors and organisers) or the
+**gear that goes with them** (USB hubs, adapters and converters, OTG plugs, card readers, chargers),
+at any discount, unless they are free (₹1 or less). A trimmer, an extension board, earphones, a
+laptop or a mouse that comes with a cable or a charger is none of these, nor is a power bank, and
+a cable's line is never read as a trap's product ("Type C Cable for iPhone 16"), nor an accessory's
+list of the models it fits ("Stylus Pen For iPad ..., Compatible With iPad Pro/iPad Air"). A
+"Nykaa loot" at an ordinary price (cosmetics at ₹344) is no loot; a few rupees still is. A spare part or accessory on the price tracker (a vacuum filter, a TV bezel)
 comes at Quiet at most; and clothing judged by its list price alone stays at Quiet: a
-₹100 kurta with an "MRP" of ₹2,499 is an everyday sight. Posts about **DigiHaat** (₹18 snack bars,
+₹100 kurta with an "MRP" of ₹2,499 is an everyday sight. A cheap thing the price tracker says
+"usually" costs 25 times its price, with no list price to back that, comes at Quiet too (a 45 ml
+hair oil at ₹20, "usually ₹3,469"); a laptop or phone at a few hundred rupees still rings at max
+priority. Posts about **DigiHaat** (₹18 snack bars,
 ₹50 makhana packs) and about sarees are muted, from every channel, unless they show a huge discount
 on a stated list price: 90% or more off, saving ₹1,000 or more.
 

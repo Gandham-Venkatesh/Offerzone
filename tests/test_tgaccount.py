@@ -779,6 +779,23 @@ class InTheMonitor(unittest.TestCase):
         self.assertEqual(pushes[1][0], 3)
         self.assertIn("links only to Telegram channels", self.web.pushes[1]["message"])
 
+    def test_a_marked_channels_loot_on_a_brands_own_site_rings_with_a_warning(self):
+        # "RARE RABBIT Loot : Free Shopping" (DV Offers, 27 Nov 2026) led to thehouseofrare.com. Here the
+        # stand-in server plays that site: it loads, and it is no store the monitor knows.
+        self.settings.loot_channels = ["7rHGiXC8TnsxN2I9"]
+        self.web.pages["/rarerabbit"] = "<html><body>Rare Rabbit</body></html>"
+        monitor = self.monitor()
+        link = self.web.base + "/rarerabbit"
+        from unittest import mock
+        from lootwatch import scoring
+        # Name the stand-in site after the brand, as thehouseofrare.com is.
+        with mock.patch.object(scoring, "_brand_sites", lambda text, links: ["127.0.0.1"] if links else []):
+            text = f"RARE RABBIT Loot : Free Shopping Worth ₹500\nOpen below link and sort by low to high\n{link}"
+            monitor._handle_post("tg:+7rHGiXC8TnsxN2I9", "DV Offers", text, text, [link], "https://t.me/c/1/9", time.time() - 3)
+        (push,) = self.web.pushes
+        self.assertEqual(push["priority"], 4, "loud, never max")
+        self.assertIn("not a known store - check before you pay", push["message"])
+
     def test_one_quick_commerce_loot_from_two_channels_rings_once(self):
         monitor = self.monitor()
         first = "BigBasket Loot : Upto 98% Off On Society Tea.\nhttps://www.bigbasket.com/ps/?q=Society+Tea"

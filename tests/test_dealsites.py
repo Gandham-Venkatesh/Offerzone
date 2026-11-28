@@ -204,9 +204,9 @@ class Judging(unittest.TestCase):
         self.s.traps = load_traps(traps)
 
     def test_a_card_is_judged_by_its_own_price_fields(self):
-        quiet = evaluate_stated("CableCreation 5-in-1 USB C Hub", "", 1330, 9999, self.s)
+        quiet = evaluate_stated("Milton Thermosteel Flip Lid Flask, 1000 ml", "", 1330, 9999, self.s)
         self.assertEqual((quiet.tier, quiet.price, quiet.mrp), (TIER_NORMAL, 1330, 9999))
-        self.assertIsNone(evaluate_stated("CableCreation 5-in-1 USB C Hub", "", 1530, 9999, self.s),
+        self.assertIsNone(evaluate_stated("Milton Thermosteel Flip Lid Flask, 1000 ml", "", 1530, 9999, self.s),
                           "85% off a list price is the bar: under it, inflated list prices are everyday")
         high = evaluate_stated("Liora Wet Wipes - Pack of 500", "", 600, 7500, self.s)
         self.assertEqual(high.tier, TIER_HIGH)
