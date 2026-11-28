@@ -23,7 +23,7 @@ from .fetch import Fetcher, policy_for
 from .links import (TRUSTED_KINDS, LinkResolver, classify_host, deal_links, host_of, model_name, product_key,
                     quick_app, same_product_name, same_quick_loot, text_fingerprint)
 from .notify import Notifier, build_payload
-from .scoring import (TIER_HIGH, TIER_NAMES, TIER_NORMAL, TIER_URGENT, Verdict, confirm_loot, evaluate_offer,
+from .scoring import (TIER_HIGH, TIER_NAMES, TIER_NORMAL, TIER_URGENT, Verdict, brand_site, confirm_loot, evaluate_offer,
                       evaluate_stated, evaluate_text, evaluate_tracked, is_payment_app, looks_like_loot, tracker_near_miss,
                       why_skipped)
 from .sources.dealsites import SiteError, site_label, site_reader
@@ -945,10 +945,15 @@ class Monitor:
             log.info("%s post %s: not pushed: its link leads to a payment app (%s)", label, post_url, payment_app)
             return
         if verdict.needs_store_link and not shop_link and (strange_host or not candidates or trusted):
-            if marked:
-                log.info("%s post %s: not pushed: its link does not lead into a shop (%s)", label, post_url,
-                         strange_host or (host_of(candidates[0]) if candidates else "no link"))
-            return  # the post was only worth a push for a link into a shop, and it leads elsewhere
+            if marked and strange_host and brand_site(text, strange_host):
+                # "Rare Rabbit Big Loot : Product ..." (Offerzone Tricks, 27 Nov 2026): its short link led
+                # to thehouseofrare.com, the brand's own shop. Pushed, loudly, with a warning (below).
+                verdict.needs_store_link = False
+            else:
+                if marked:
+                    log.info("%s post %s: not pushed: its link does not lead into a shop (%s)", label, post_url,
+                             strange_host or (host_of(candidates[0]) if candidates else "no link"))
+                return  # the post was only worth a push for a link into a shop, and it leads elsewhere
         if links and not candidates and any(classify_host(host_of(link)) == "telegram" for link in links):
             # "BIGGEST LOOT: iPhone at ₹2,952" with nothing but a link to a Telegram folder is an
             # advert for other channels.

@@ -796,6 +796,28 @@ class InTheMonitor(unittest.TestCase):
         self.assertEqual(push["priority"], 4, "loud, never max")
         self.assertIn("not a known store - check before you pay", push["message"])
 
+    def test_a_marked_channels_short_link_to_the_brands_own_site_rings_too(self):
+        # Offerzone Tricks posted the Rare Rabbit loot two minutes before DV Offers, through a short link:
+        # "not pushed: its link does not lead into a shop (thehouseofrare.com)".
+        from lootwatch.links import Resolved
+
+        self.settings.loot_channels = ["7rHGiXC8TnsxN2I9"]
+        monitor = self.monitor()
+        monitor.resolver.resolve = lambda link: Resolved(link, "https://thehouseofrare.com/collections/all",
+                                                         "thehouseofrare.com", "unknown")
+        text = "Rare Rabbit Big Loot : Product Worth ₹500 for free\nSort by price low to high\nhttps://bitli.in/rr123"
+        monitor._handle_post("tg:+7rHGiXC8TnsxN2I9", "Offerzone Tricks", text, text, ["https://bitli.in/rr123"],
+                             "https://t.me/c/1/13389", time.time() - 3)
+        (push,) = self.web.pushes
+        self.assertEqual(push["priority"], 4)
+        self.assertIn("link goes to thehouseofrare.com, not a known store - check before you pay", push["message"])
+        # A short link that leads to some other unknown site is still no loot to push.
+        monitor.resolver.resolve = lambda link: Resolved(link, "https://randomshop.example/x", "randomshop.example", "unknown")
+        other = "Biggest Loot : Product Worth ₹500 for free\nhttps://bitli.in/zz999"
+        monitor._handle_post("tg:+7rHGiXC8TnsxN2I9", "Offerzone Tricks", other, other, ["https://bitli.in/zz999"],
+                             "https://t.me/c/1/13390", time.time() - 3)
+        self.assertEqual(len(self.web.pushes), 1)
+
     def test_one_quick_commerce_loot_from_two_channels_rings_once(self):
         monitor = self.monitor()
         first = "BigBasket Loot : Upto 98% Off On Society Tea.\nhttps://www.bigbasket.com/ps/?q=Society+Tea"

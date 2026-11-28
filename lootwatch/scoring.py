@@ -520,6 +520,12 @@ def _brand_sites(text: str, links: Sequence[str]) -> List[str]:
     return found
 
 
+def brand_site(text: str, host: str) -> bool:
+    """Is ``host`` the own site of the brand a post's opening line names next to the word loot? (A short
+    link is only known to lead there once it has been followed: see Monitor._announce.)"""
+    return bool(_brand_sites(text, [f"https://{host}/"]))
+
+
 def _shop_hosts(hosts: Sequence[str]) -> List[str]:
     """Hosts that are, or may lead to, a shop: stores, their short links, and generic short links."""
     from .links import classify_host
