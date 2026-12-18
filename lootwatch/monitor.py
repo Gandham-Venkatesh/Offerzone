@@ -186,6 +186,7 @@ class Monitor:
         self._ntfy_pause_until = 0.0
         self._last_ping = 0.0
         self._warned_no_topic = False
+        self._dead_note_tried = 0.0  # when the alarm about an ended Telegram login was last attempted
         self._stop = threading.Event()
         self._cycle_no = 0
         self._deal_reads = 0  # deal sources read successfully in the scan under way
@@ -345,8 +346,9 @@ class Monitor:
         local = time.gmtime(time.time() + self.s.tz_offset_minutes * 60)
         today = time.strftime("%Y-%m-%d", local)
         last = self.db.get("tg_dead_noted")
-        if last == today:
-            return
+        if last == today or time.time() - self._dead_note_tried < 600:
+            return  # told today already, or tried a moment ago (ntfy not answering): every read would try again
+        self._dead_note_tried = time.time()
         names = ", ".join(self.s.private_names.get(code) or f"t.me/+{code}" for code in self._private)
         sent = self.notifier.send_status(
             "ACTION NEEDED: the Telegram login has ended",

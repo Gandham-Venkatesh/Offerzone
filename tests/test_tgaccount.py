@@ -850,6 +850,20 @@ class InTheMonitor(unittest.TestCase):
                 "tools/telegram_login.py")
         self.account.errors["7rHGiXC8TnsxN2I9"] = dead
         monitor = self.monitor()
+
+        def posts():
+            return sum(count for hit, count in self.web.hits.items() if hit.startswith("POST"))
+
+        # ntfy does not answer: tried, and not again at the next read (the marked channels are read every
+        # few seconds), but ten minutes later.
+        self.web.ntfy_status = 503
+        monitor._scan_private("7rHGiXC8TnsxN2I9", time.time() + 30)
+        tried = posts()
+        self.assertGreater(tried, 0)
+        monitor._scan_private("7rHGiXC8TnsxN2I9", time.time() + 30)
+        self.assertEqual(posts(), tried)
+        self.web.ntfy_status = 200
+        monitor._dead_note_tried -= 601
         monitor._scan_private("7rHGiXC8TnsxN2I9", time.time() + 30)
         monitor._scan_private("7rHGiXC8TnsxN2I9", time.time() + 30)
         (note,) = self.web.pushes
@@ -858,6 +872,7 @@ class InTheMonitor(unittest.TestCase):
         self.assertIn("python tools/telegram_login.py", note["message"])
         # Next day: again, at high priority.
         monitor.db.set("tg_dead_noted", "2026-01-01")
+        monitor._dead_note_tried -= 86400
         monitor._scan_private("7rHGiXC8TnsxN2I9", time.time() + 30)
         self.assertEqual([push["priority"] for push in self.web.pushes], [5, 4])
         # The login works again; when it ends another time, that is told at max priority once more.
@@ -866,6 +881,7 @@ class InTheMonitor(unittest.TestCase):
         monitor._scan_private("7rHGiXC8TnsxN2I9", time.time() + 30)
         self.assertEqual(monitor.db.get("tg_dead_noted"), "")
         self.account.errors["7rHGiXC8TnsxN2I9"] = dead
+        monitor._dead_note_tried -= 86400
         monitor._scan_private("7rHGiXC8TnsxN2I9", time.time() + 30)
         self.assertEqual([push["priority"] for push in self.web.pushes], [5, 4, 5])
 
