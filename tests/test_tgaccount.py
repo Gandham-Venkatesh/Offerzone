@@ -842,6 +842,50 @@ class InTheMonitor(unittest.TestCase):
         self.assertEqual(len(lines), 1, "once a run")
         self.assertIn("invite-only channel Offerzone: newest post #42, 10m ago", lines[0])
 
+    def test_an_ended_login_is_told_loudly_once_a_day_until_it_works_again(self):
+        # On 2 Dec 2026 Telegram ended the login (AuthKeyDuplicated) and it showed only in a quiet note:
+        # Offerzone, DV Offers and PD Tricks went unread for sixteen days.
+        self.settings.private_names = {"7rHGiXC8TnsxN2I9": "Offerzone"}
+        dead = ("Telegram ended the saved login (AuthKeyDuplicatedError): make a new TG_SESSION with "
+                "tools/telegram_login.py")
+        self.account.errors["7rHGiXC8TnsxN2I9"] = dead
+        monitor = self.monitor()
+        monitor._scan_private("7rHGiXC8TnsxN2I9", time.time() + 30)
+        monitor._scan_private("7rHGiXC8TnsxN2I9", time.time() + 30)
+        (note,) = self.web.pushes
+        self.assertEqual((note["title"], note["priority"]), ("ACTION NEEDED: the Telegram login has ended", 5))
+        self.assertIn("these channels are NOT read: Offerzone", note["message"])
+        self.assertIn("python tools/telegram_login.py", note["message"])
+        # Next day: again, at high priority.
+        monitor.db.set("tg_dead_noted", "2026-01-01")
+        monitor._scan_private("7rHGiXC8TnsxN2I9", time.time() + 30)
+        self.assertEqual([push["priority"] for push in self.web.pushes], [5, 4])
+        # The login works again; when it ends another time, that is told at max priority once more.
+        del self.account.errors["7rHGiXC8TnsxN2I9"]
+        self.page(TgPost("c/1357275556", 1, time.time() - 7200, "Welcome", "Welcome"))
+        monitor._scan_private("7rHGiXC8TnsxN2I9", time.time() + 30)
+        self.assertEqual(monitor.db.get("tg_dead_noted"), "")
+        self.account.errors["7rHGiXC8TnsxN2I9"] = dead
+        monitor._scan_private("7rHGiXC8TnsxN2I9", time.time() + 30)
+        self.assertEqual([push["priority"] for push in self.web.pushes], [5, 4, 5])
+
+    def test_what_a_channel_posted_while_it_could_not_be_read_is_logged_not_pushed(self):
+        monitor = self.monitor()
+        monitor.db.health_ok("tg:+7rHGiXC8TnsxN2I9", 1, now=time.time() - 3 * 86400)  # last read three days ago
+        now = time.time()
+        text = "Price Error 😱 Sony WH-1000XM5 @ ₹499 (MRP ₹34,990)"
+        self.page(TgPost("c/1357275556", 7, now - 5 * 86400, "Before", "Before"),
+                  TgPost("c/1357275556", 8, now - 2 * 86400, text, text),
+                  TgPost("c/1357275556", 9, now - 3600, "Hello", "Hello"))
+        with self.assertLogs("lootwatch", level="INFO") as logs:
+            monitor._scan_private("7rHGiXC8TnsxN2I9", time.time() + 30)
+        lines = "\n".join(logs.output)
+        self.assertIn("while Offerzone was not read (since 3.0d", lines.replace("72.0h", "3.0d"))
+        self.assertIn(": 2 posts", lines)
+        self.assertIn("missed while not read, Offerzone: #8 48.0h ago | urgent | Price Error", lines)
+        self.assertNotIn("#7 ", lines.split("while Offerzone")[1])
+        self.assertEqual(self.web.pushes, [], "old news")
+
     def test_a_channel_on_trial_is_logged_and_never_pushed(self):
         self.settings.trial_channels = ["7rHGiXC8TnsxN2I9"]
         self.web.redirects["/r/1"] = "https://www.amazon.in/dp/B0SONYXM51"

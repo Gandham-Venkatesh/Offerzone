@@ -388,11 +388,13 @@ class StoreLists(unittest.TestCase):
         (offer,) = extract_page(url, json.dumps({"products": [product, gone]})).offers
         self.assertEqual((offer.key, offer.price, offer.mrp), ("boat-lifestyle.com:4546811920482", 999.0, 3990.0))
         self.assertEqual(offer.url, "https://boat-lifestyle.com/products/boat-rockerz-255-pro-plus")
+        self.assertIs(offer.in_stock, False, "₹999 is the price of the Teal one, which is sold out")
         # A variant selling out or coming back must not look like a price change.
         product["variants"][1]["available"] = True
         product["variants"][0]["available"] = False
         (again,) = extract_page(url, json.dumps({"products": [product, gone]})).offers
         self.assertEqual((again.key, again.price), (offer.key, offer.price))
+        self.assertIs(again.in_stock, True)
 
     def test_unknown_json_is_mined_and_rubbish_is_reported(self):
         data = {"results": [{"productId": 7, "productName": "Some Mixer", "sellingPrice": 1499, "mrp": 2999}]}

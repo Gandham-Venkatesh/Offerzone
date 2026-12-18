@@ -102,7 +102,9 @@ kit with a ₹999 "MRP" is "92% off".
 | **High** | 4 | 90% off or more, saving ₹1,000 or more, or priced ₹10 or less (a "₹1 deal") on something worth ₹50 more · only a percentage is given and it is 95% or more |
 | **Quiet** | 3 | 80% off or more, saving ₹2,000 or more · any post whose link leads to a site that is not a known store (with a warning) |
 
-A deal already alerted that turns up in three channels within 20 minutes goes up one level.
+A deal already alerted that turns up in three channels within 20 minutes goes up one level, to
+Urgent only if it saves ₹2,000 or more: copies show that a deal is real, not that it is big (mukhwas
+at ₹9 rang at max priority three times on 2-4 Dec 2026).
 
 **From a deal site's page** (DesiDime, DealsMagnet) the same ladder applies; the price and the
 list price are taken from the card's own fields instead of being read out of the wording. A card
@@ -130,20 +132,24 @@ below its usual price and the lowest the tracker has seen, it rings at High what
 at Quiet: the lowest price the tracker has seen, 60% or more under its list price and ₹3,000 or more
 saved (an LG 27-inch 4K monitor at about ₹12,800 that usually costs ₹30,400; a Preethi 3-burner
 glass gas stove at ₹3,284 that usually costs ₹6,569). Clothing and footwear, whose usual and list
-prices are the least real, count from 70% below their usual price and ring at High only from 80%. A
+prices are the least real, count from 70% below their usual price, ring at High only from 80%, and
+never at Urgent (RED TAPE shoes at the ₹1,400-2,300 they sell for most days, "80-83% below their
+usual price", and Wrangler jeans were 9 of the 52 max-priority pushes of 28 Nov-18 Dec 2026). A
 product the tracker lists in several sizes or colours (a shoe in nine sizes) is pushed once.
 
 **Flipkart products are looked at on Flipkart before they ring**, whoever reports them (the price
 tracker, a deal site, a channel): sold out there, it is not pushed; far dearer there than the post
 says, with no coupon or card offer named, the loot is over and is not pushed; in stock, the push says
-so and at what price. A page that cannot be read changes nothing. From a channel marked `!` nothing
-is dropped this way: a sold-out loot comes with a warning instead. Flipkart's answer is kept for a
+so and at what price. From a channel marked `!` a sold-out loot comes with a warning instead of
+being dropped. Flipkart's answer is kept for a
 while (sold out: half an hour, from one run to the next; in stock: two minutes), since the tracker
 lists a drop again every few minutes and Flipkart refuses quick checks that come too often. A check waits for a gap after the
 monitor's own paced reading of Flipkart, asks once more a few seconds after a refusal, and a refused
 check only makes the next checks wait: Flipkart's pages are read on as before. When it
-refuses, an earlier "sold out" (up to six hours old) still counts; with no answer at all the push
-says "stock not checked", and a give-away price (₹10 or less) then comes at Quiet. The check reads
+refuses, an earlier "sold out" (up to six hours old) still counts; with no answer at all, or a page
+that does not say, the deal is **not pushed**, from any channel: such deals were sold out every time
+you opened one ("stock not verified means out of stock", 18 Dec 2026; 192 of them in the three weeks
+before), and the channels marked `!` still reach your phone through Telegram itself. The check reads
 Flipkart's public product page, which tells whether Flipkart has the product, not whether it
 delivers it to your pincode. (On 21 Nov 2026, 24 of 42
 Flipkart drops on the tracker were sold out when checked, among them every cheap watch.)
@@ -313,6 +319,13 @@ On Android, an old phone left on its charger does this without touching your mai
    (Run workflow → `run`). From then on the runs keep each other going: each one scans for a
    quarter of an hour, starts the next run shortly before its time is up, and leaves only once
    that run stands ready. There is always one run scanning; a changeover takes under ten seconds.
+   Never two at once: on 2 December 2026 GitHub was slow to list the runs it had been asked for,
+   eight were started, three of them scanned side by side, and Telegram ended the login they
+   shared. Now a run that has not come up is cancelled before another is started, and a run that
+   is about to scan first checks that no older run is scanning, and leaves if one is, or if GitHub
+   will not say (for half an hour on 4 December GitHub showed no run at its post, and runs that had
+   waited 25 minutes took over beside one still scanning). Leaving costs a few minutes until the
+   schedule starts a run again; a second scanner costs the login.
 7. To stop: set `KEEP_RUNNING` to `0`. The run on duty finishes its shift, the one after it is the
    last (so it can take half an hour), and scheduled runs leave at once. To stop this minute:
    Actions → Loot monitor → "..." → Disable workflow, then cancel the run in progress. (With the
@@ -400,7 +413,8 @@ Croma, Reliance Digital, Ajio and any Shopify shop (boAt, Noise, Portronics, ...
 own website a plain list of products with prices. Those addresses go into `watchlist.txt` like
 any page; `watchlist.txt` shows the forms that work. Sorting by price or by discount is part of
 the address. A Shopify product counts at the price of its cheapest variant, in stock or not, so
-that a size selling out is not mistaken for a price change.
+that a size selling out is not mistaken for a price change; a price that only a sold-out variant
+carries is recorded but never pushed, and rings once that variant can be bought at it.
 
 ### Invite-only channels (the big Offerzone channels)
 
@@ -426,9 +440,11 @@ From the next run on, the scan log says `watching 28 Telegram channels`, and the
 the two channels with the others. What to know:
 
 - Only the scan runs on main use the login, never a check or a test. Telegram ends a login that is
-  used from two places at the same moment; if that ever happens (the daily note then shows the
-  two channels failing with "Telegram ended the saved login"), run step 3 again and replace
-  `TG_SESSION`.
+  used from two places at the same moment (it did on 2 December 2026, when three runs scanned at
+  once; see "GitHub Actions" above). If it ever happens, your phone gets **"ACTION NEEDED: the
+  Telegram login has ended"** at max priority, and again every day until it is fixed: run step 3
+  again and replace `TG_SESSION`. Once the new login works, the log lists what each invite-only
+  channel posted while it was not read ("missed while not read, ..."), none of it pushed.
 - If the session string ever leaks, end it in Telegram: *Settings → Devices*, then make a new one.
 - The two channels are found in the login's own chat list by the name `channels.txt` gives them
   (`# Offerzone`), and from then on by their chat id, kept in the state file: their invite links are
@@ -509,7 +525,7 @@ python -m lootwatch               # scan forever
 | `MAX_POST_AGE_MIN` | `20` | Channel posts older than this are ignored |
 | `LATE_POST_MIN` | `60` | After a gap in reading a channel (a late run), posts up to this old are still judged |
 | `DEDUP_HOURS` | `12` | Same deal is not pushed again within this time unless it gets 10% cheaper; a product known by its Amazon, Flipkart, Myntra or Ajio product id, not within 3 days; one quick-commerce loot posted by two channels in words of their own ("BigBasket Loot: Upto 98% Off On Society Tea", "99% off on - Bigbasket Society Tea Loot") counts as one deal |
-| `TRENDING_CHANNELS` / `TRENDING_WINDOW_MIN` | `3` / `20` | When a quiet deal turns urgent |
+| `TRENDING_CHANNELS` / `TRENDING_WINDOW_MIN` | `3` / `20` | When a deal already pushed goes up one level |
 | `DAILY_ALERT_LIMIT` | `200` | Stays inside ntfy.sh's free daily allowance; urgent alerts get the last of it |
 | `CHECK_INTERVAL` | `60` | Seconds between scans |
 | `SITE_GAPS` | – | Seconds between two requests to a site, e.g. `flipkart.com=3-5,t.me=0.5-1`. Slower is always safe |

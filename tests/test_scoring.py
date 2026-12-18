@@ -1016,9 +1016,20 @@ class TheDaysNoise(unittest.TestCase):
         self.assertIn("clothing list prices are often inflated", verdict.reason)
         self.assertEqual(evaluate_stated("Men's Cotton T-Shirt", "", 99, 1999, self.s).tier, TIER_NORMAL)
         self.assertEqual(evaluate_text("Women Kurta, Pant & Dupatta Sets at 88% off - Rs. 299", self.s).tier, TIER_NORMAL)
-        # A hanger for shirts is no shirt; on the price tracker clothing is measured, not claimed.
+        # A hanger for shirts is no shirt; on the price tracker clothing is measured, not claimed (but see
+        # test_clothing_and_shoes_on_the_tracker_never_ring_at_max_priority).
         self.assertEqual(evaluate_text("Shirt Hanger set @ ₹99 (MRP ₹2,999)", self.s).tier, TIER_URGENT)
-        self.assertEqual(evaluate_tracked("Levi's Men Slim Fit Jeans", 499, 2999, self.s, low=499).tier, TIER_URGENT)
+        self.assertEqual(evaluate_tracked("Levi's Men Slim Fit Jeans", 499, 2999, self.s, low=499).tier, TIER_HIGH)
+        # Garments named in the singular, and kinds the list once lacked.
+        for title in ("Wrangler Men's Tall Premium Performance Cowboy-Cut Slim-Fit Jean", "Men's Regular Fit Track Pant",
+                      "Marks & Spencer Solid Skinny Fit Treggings", "Women's Jeggings Pack of 2", "Women A-Line Skirt",
+                      "Speedo Girls' Swimsuit", "Men's Sportswear Tracksuit"):
+            with self.subTest(title=title):
+                self.assertEqual(evaluate_stated(title, "", 199, 2999, self.s).tier, TIER_NORMAL)
+        # ...and things that are not garments are not caught by it.
+        for title in ("LG 7 kg Top Load Washing Machine", "Pantry Storage Containers Set of 6", "Laptop Table Top Stand"):
+            with self.subTest(title=title):
+                self.assertNotIn("clothing", evaluate_stated(title, "", 199, 2999, self.s).reason)
 
     def test_a_give_away_price_on_the_tracker_rings_whatever_it_saves(self):
         # Left out on 21 Nov 2026 for saving under ₹500: 99% below its usual ₹190, its lowest price.
@@ -1081,6 +1092,23 @@ class TheDaysNoise(unittest.TestCase):
                                           low=797).tier, TIER_HIGH)
         self.assertEqual(evaluate_tracked("Safari Good Luck Minis - Ranch 8 Pcs", 990, 2763, self.s, low=990).tier,
                          TIER_NORMAL)
+
+    def test_clothing_and_shoes_on_the_tracker_never_ring_at_max_priority(self):
+        # RED TAPE shoes at 80-83% below their "usual" price, at what they sell for most days, and Wrangler
+        # jeans were 9 of the 52 max-priority pushes of 28 Nov-18 Dec 2026.
+        for title, price, usual in (("RED TAPE Chukka Boots | Formal Boots Boots For Men (Khaki, 7)", 1928, 10885),
+                                    ("RED TAPE Athleisure Shoes for Everyday Comfort & Style Walking Shoes", 1662, 8866),
+                                    ("Wrangler Men's Tall Premium Performance Cowboy-Cut Slim-Fit Jean", 2734, 14854),
+                                    ("Wrangler Riggs Workwear Men's Flannel Lined Ranger Pant", 2132, 11226)):
+            with self.subTest(title=title):
+                verdict = evaluate_tracked(title, price, usual, self.s, low=price)
+                self.assertEqual(verdict.tier, TIER_HIGH)
+                self.assertIn("clothing and shoes: their usual prices are list prices", verdict.reason)
+        # The rest of the tracker's deep drops still do.
+        self.assertEqual(evaluate_tracked("Razer Kiyo Streaming Webcam: 1080p 30 FPS", 1776, 11100, self.s,
+                                          low=1776).tier, TIER_URGENT)
+        self.assertEqual(evaluate_tracked("TIMEX Deep Cheery Dial Analog Watch - For Men TWEG30100", 300, 2408, self.s,
+                                          low=300).tier, TIER_URGENT)
 
     def test_a_kitchen_appliance_at_half_price_is_a_big_ticket_drop(self):
         # Left out on the night of 21-22 Nov 2026 for saving under ₹5,000: 50% below its usual ₹6,569.

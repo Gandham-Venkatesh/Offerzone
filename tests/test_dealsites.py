@@ -575,7 +575,8 @@ class SitePagesInTheMonitor(unittest.TestCase):
         self.check_setup()
         self.web.redirects["/r/fk"] = "https://www.flipkart.com/boat-airdopes-141/p/itm0123456789ab?pid=ACCGBOAT1234ABCD"
         reader, label = self.patched_tracker()
-        with reader, label:
+        in_stock = FetchResult("https://www.flipkart.com/x", status=200, text=self.flipkart_page(149, "InStock"))
+        with reader, label, mock.patch.object(Fetcher, "peek", return_value=in_stock):
             monitor = self.monitor()
             for day in range(1, 6):  # its store page showed it at its usual price for days
                 monitor.db.record_price("flipkart:ACCGBOAT1234ABCD", "flipkart.com", "boAt Airdopes 141",
@@ -743,8 +744,9 @@ class SitePagesInTheMonitor(unittest.TestCase):
         self.assertEqual(self.deals(), [])
         self.assertIn("Flipkart did not answer now", "\n".join(logs.output))
 
-    def test_a_give_away_price_flipkart_will_not_check_is_not_loud(self):
-        # The ₹5 sauce of 22 Nov 2026 was pushed at high priority while Flipkart refused the check.
+    def test_a_drop_whose_stock_flipkart_will_not_check_is_not_pushed(self):
+        # The ₹5 sauce of 22 Nov 2026 was pushed at high priority while Flipkart refused the check; "if it
+        # shows the stock is not verified, it is definitely out of stock" (the owner, 18 Dec 2026).
         from datetime import datetime, timezone
 
         url = "https://www.flipkart.com/product/p/itme?pid=SAUMAGGI1KG12345"
@@ -760,9 +762,7 @@ class SitePagesInTheMonitor(unittest.TestCase):
             monitor.cycle()
             self.web.pages["/new"] = tracker_page(sauce)
             monitor.cycle()
-        (push,) = self.deals()
-        self.assertEqual(push["priority"], 3)
-        self.assertIn("stock not checked: Flipkart did not answer", push["message"])
+        self.assertEqual(self.deals(), [])
 
     def test_a_tracker_drop_in_stock_on_flipkart_is_pushed_and_says_so(self):
         url = "https://www.flipkart.com/product/p/itme?pid=WATGZFASTRK12345"
@@ -776,7 +776,9 @@ class SitePagesInTheMonitor(unittest.TestCase):
         self.assertEqual(self.deals(), [])
         self.assertIn("stock check: back at ₹915 on Flipkart, not pushed", lines)
 
-    def test_a_stock_check_that_fails_never_costs_the_loot(self):
+    def test_a_stock_check_that_fails_means_no_push(self):
+        # "If it shows the stock is not verified, it is definitely out of stock: don't send those" (the
+        # owner, 18 Dec 2026). Neither a refusal nor a page that does not say lets a drop through.
         url = "https://www.flipkart.com/product/p/itme?pid=WATGZFASTRK12345"
         for answer in (FetchResult(url, status=403, blocked="HTTP 403"), FetchResult(url, status=200, text=self.flipkart_page(188, ""))):
             with self.subTest(answer=answer.status):
@@ -786,8 +788,9 @@ class SitePagesInTheMonitor(unittest.TestCase):
                 self.folder = tempfile.mkdtemp()
                 self.settings.db_path = os.path.join(self.folder, "state.db")
                 self.web.pushes.clear()
-                self.run_stock_check(answer)
-                self.assertEqual(len(self.deals()), 1)
+                _, lines = self.run_stock_check(answer)
+                self.assertEqual(self.deals(), [])
+                self.assertIn("not pushed: stock that cannot be checked is taken for sold out", lines)
 
     def run_post_check(self, answer, post, marked=False):
         """A channel loot whose link leads to a Flipkart product, with Flipkart's page answering ``answer``."""
@@ -858,10 +861,11 @@ class SitePagesInTheMonitor(unittest.TestCase):
         self.assertIn("sold out on Flipkart when checked", push["message"])
         self.assertIn("pushed with a warning", lines)
 
-    def test_a_channel_loot_whose_flipkart_page_cannot_be_read_goes_out(self):
+    def test_a_channel_loot_whose_flipkart_page_cannot_be_read_is_not_pushed(self):
         _, lines = self.run_post_check(FetchResult("", error="offline in tests"), "Fastrack Watch Loot @ ₹188")
-        self.assertEqual(len(self.deals()), 1)
-        self.assertIn("could not read the page", lines)
+        self.assertEqual(self.deals(), [])
+        self.assertIn("could not read the page (", lines)
+        self.assertIn("not pushed: stock that cannot be checked is taken for sold out", lines)
 
     def test_a_repeated_drop_to_the_same_price_is_judged_again(self):
         # Missed on 20 Nov 2026: a cookware set dropped to ₹1,179 once more, hours after an earlier

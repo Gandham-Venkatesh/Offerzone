@@ -13,6 +13,15 @@
 # once its relief is really there; until then it simply keeps scanning, and it starts another
 # relief if the first one never comes up.
 #
+# Never two scanners: on 2 Dec 2026 GitHub was slow to list the reliefs it had been asked for,
+# the run on duty took each for lost and started eight, and three of them began to scan in the
+# same second. They shared the Telegram login, and Telegram ended it for good seventy seconds
+# later (AuthKeyDuplicated): the invite-only channels went unread for sixteen days. On 4 Dec it
+# happened again for an hour (the login was already gone): GitHub showed none of eight waiting
+# reliefs at their post, and each one that had waited 25 minutes took over beside a scanner. So a
+# relief that has not come up is cancelled before another is started, and a run that is about to
+# scan first makes sure no older run is scanning (sole_scanner).
+#
 # The three commands are three steps of the workflow, and their names matter: a run counts as
 # "at its post" only while its "Wait for my turn" or "Scan" step is in progress. A run that is
 # still deciding whether it is needed is in neither, so nobody ever hands over to a run that is
@@ -114,6 +123,7 @@ wait_turn() {
     fi
     failures=0
     at_work=$(older_at_work "$list")
+    [ -n "$at_work" ] && echo "$at_work" >> "${RUNNER_TEMP:-/tmp}/relay-seen-$ME"  # asked again by sole_scanner
     if [ -z "$at_work" ]; then
       # Older runs that never got a machine must not wake up later and scan beside this one.
       queued=$(echo "$list" | awk -v me="$ME" '$1 + 0 < me + 0 && $2 != "in_progress" && $2 != "completed" { print $1 }')
@@ -125,7 +135,7 @@ wait_turn() {
       return 0
     fi
     if [ "$waited" -ge "$limit" ]; then
-      say "run $(echo "$at_work" | head -1) has still not finished after ${waited}s; taking over"
+      say "run $(echo "$at_work" | head -1) has still not finished after ${waited}s; taking over if it is not scanning"
       return 0
     fi
     [ "$waited" -eq 0 ] && say "run $(echo "$at_work" | head -1) is on duty; waiting for it to finish"
@@ -133,14 +143,63 @@ wait_turn() {
   done
 }
 
+STARTED_ID=""  # the run start_next last started, when GitHub says which (newer gh prints its address)
+
 start_next() {
-  local args=(-f mode=run)
+  local args=(-f mode=run) out
   [ -n "${RELAY_HOPS:-}" ] && args+=(-f "hops=$((RELAY_HOPS - 1))")
   [ -n "${SHIFT_SECONDS_INPUT:-}" ] && args+=(-f "shift_seconds=$SHIFT_SECONDS_INPUT")
   [ -n "${WATCHLIST_FILE:-}" ] && args+=(-f "watchlist_file=$WATCHLIST_FILE")
   [ -n "${CHANNELS_FILE:-}" ] && args+=(-f "channels_file=$CHANNELS_FILE")
   [ -n "${FEEDS_FILE:-}" ] && args+=(-f "feeds_file=$FEEDS_FILE")
-  gh workflow run "$WORKFLOW" --repo "$REPO" --ref "$BRANCH" "${args[@]}" >/dev/null 2>&1
+  out=$(gh workflow run "$WORKFLOW" --repo "$REPO" --ref "$BRANCH" "${args[@]}" 2>&1) || return 1
+  STARTED_ID=$(echo "$out" | grep -oE 'actions/runs/[0-9]+' | head -1 | grep -oE '[0-9]+$')
+  return 0
+}
+
+run_status() {  # queued, in_progress, completed ... of one run, or nothing when GitHub does not say
+  gh api "repos/$REPO/actions/runs/$1" --jq .status 2>/dev/null
+}
+
+scanning() {  # is that run in its Scan step right now? 0: yes, 1: no, 2: GitHub does not say
+  local state
+  state=$(gh api "repos/$REPO/actions/runs/$1/jobs" --jq "
+    [.jobs[0].steps[]? | select(.name == \"$SCAN_STEP\" and .status == \"in_progress\")] | length" 2>/dev/null) || return 2
+  case "$state" in ''|*[!0-9]*) return 2 ;; esac
+  [ "$state" -ge 1 ] && return 0
+  return 1
+}
+
+# Two runs that both believe it is their turn must not both scan: they would use the Telegram login
+# from two machines at once, which Telegram punishes by ending it for good. After a few seconds, for
+# a sibling that set out together to show as scanning, the older one stays and the younger leaves.
+# The older runs this run saw while waiting are asked one by one too, in case the list lags.
+# No answer counts as "scanning": for half an hour on 4 Dec 2026 GitHub showed no run at its post,
+# and a run that had waited 25 minutes took over beside one that was still scanning. Leaving costs
+# a few minutes until the schedule starts a run again; a second scanner costs the login.
+sole_scanner() {
+  local list run seen="${RUNNER_TEMP:-/tmp}/relay-seen-$ME" asked rc
+  sleep "${RELAY_SETTLE:-8}"
+  list=$(runs 2>/dev/null) || list=""
+  for run in $( { echo "$list" | awk -v me="$ME" '$1 + 0 < me + 0 && $2 == "in_progress" { print $1 }'; \
+                  cat "$seen" 2>/dev/null; } | sort -un); do
+    asked=0
+    while :; do
+      rc=0; scanning "$run" || rc=$?
+      [ "$rc" -ne 2 ] && break
+      asked=$((asked + 1))
+      if [ "$asked" -ge "${RELAY_ASK_TRIES:-6}" ]; then
+        say "GitHub does not say whether run $run is scanning; leaving rather than risk two runs on the Telegram login"
+        return 1
+      fi
+      sleep "$POLL"
+    done
+    if [ "$rc" -eq 0 ]; then
+      say "run $run is scanning already; two runs must never scan (and use the Telegram login) at once: leaving"
+      return 1
+    fi
+  done
+  return 0
 }
 
 # Runs beside the scanner. Shortly before the shift ends it gets a relief going. It creates the
@@ -149,8 +208,8 @@ start_next() {
 # overtime is used up: a refusal from GitHub is a reason to keep scanning, not to stop.
 find_relief() {
   local flag="$1" shift_seconds="${LOOP_SECONDS:-840}" lead="${RELAY_LEAD:-45}" slept=0
-  local started=0 failed=0 next_start=0 now list younger ready="" began deadline pause
-  local most="${RELAY_MAX_STARTS:-8}" lag="${RELAY_LISTING_LAG:-30}"
+  local started=0 failed=0 next_start=0 now list younger ready="" began deadline pause pending=""
+  local most="${RELAY_MAX_STARTS:-5}" lag="${RELAY_LISTING_LAG:-30}"
   while [ "$slept" -lt $((shift_seconds - lead)) ]; do sleep "$POLL"; slept=$((slept + POLL)); done
   began=$(date +%s)
   deadline=$((began + lead + ${RELAY_MAX_OVERTIME:-1500}))
@@ -179,20 +238,29 @@ find_relief() {
           # Start one when there is none, and another when the last one has not come up for three
           # minutes (a run that sits in GitHub's queue may never start). A run just started gets
           # half a minute to show up in the list before it is taken for missing.
+          if [ -n "$pending" ] && [ "$(run_status "$pending")" != "completed" ]; then
+            # The last relief started has not come up yet. Another one beside it could end up as a
+            # second scanner (2 Dec 2026), so this one is called off first.
+            gh run cancel "$pending" --repo "$REPO" >/dev/null 2>&1 || true
+            say "run $pending has not come up in time; cancelled it before starting another"
+            pending=""
+          fi
           if [ "$started" -ge "$most" ]; then
             [ "$started" -eq "$most" ] && say "started $started runs and none came up; scanning on and waiting"
             started=$((most + 1))
           elif start_next; then
             started=$((started + 1)); failed=0
+            pending="$STARTED_ID"
             next_start=$((now + ${RELAY_PATIENCE:-180}))
-            say "started the next run (attempt $started)"
+            say "started the next run (attempt $started${pending:+, run $pending})"
           else
             failed=$((failed + 1))
             pause=$((30 * failed)); [ "$pause" -gt 300 ] && pause=300
             next_start=$((now + pause))
             say "GitHub refused to start the next run (refusal $failed); staying on duty, next try in ${pause}s"
           fi
-        elif [ -z "$younger" ] && [ "$failed" -eq 0 ] && [ "$started" -gt 0 ] && [ $((next_start - now)) -lt $((${RELAY_PATIENCE:-180} - lag)) ]; then
+        elif [ -z "$pending" ] && [ -z "$younger" ] && [ "$failed" -eq 0 ] && [ "$started" -gt 0 ] \
+             && [ $((next_start - now)) -lt $((${RELAY_PATIENCE:-180} - lag)) ]; then
           # The run that was started half a minute ago is not in the list (any more): it never
           # came to be, or it has already ended. Do not sit out the three minutes for it.
           next_start=$now
@@ -213,6 +281,9 @@ run_shift() {
   local args=(--max-runtime "$shift_seconds")
   [ -n "${DRY_RUN:-}" ] && args+=(--dry-run)
   rm -f "$flag"
+  if ! sole_scanner; then
+    return 0
+  fi
   if [ "${KEEP_RUNNING:-}" != "1" ]; then
     say "KEEP_RUNNING is not 1: this run does not start a next one"
   elif [ -n "${RELAY_HOPS:-}" ] && [ "$RELAY_HOPS" -le 0 ]; then

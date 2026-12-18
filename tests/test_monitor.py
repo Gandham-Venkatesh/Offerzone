@@ -62,6 +62,16 @@ class EndToEnd(unittest.TestCase):
     def titles(self):
         return [p["title"] for p in self.web.pushes]
 
+    @staticmethod
+    def flipkart_in_stock(price):
+        """Flipkart's quick stock check, answering: in stock at this price."""
+        product = {"@context": "https://schema.org", "@type": "Product", "name": "On Flipkart", "sku": "FK1",
+                   "offers": {"@type": "Offer", "price": str(price), "priceCurrency": "INR",
+                              "availability": "http://schema.org/InStock"}}
+        page = f'<html><head><script type="application/ld+json">{json.dumps(product)}</script></head><body></body></html>'
+        return mock.patch.object(Fetcher, "peek", return_value=FetchResult("https://www.flipkart.com/x", status=200,
+                                                                          text=page))
+
     def deals(self):
         return [p for p in self.web.pushes if p["priority"] >= 3 and "monitor" not in p["title"].lower()
                 and "source" not in p["title"].lower()]
@@ -121,24 +131,33 @@ class EndToEnd(unittest.TestCase):
         self.assertEqual(len(self.web.pushes), 2)
         self.assertTrue(self.web.pushes[1]["title"].startswith("Lower now: 97% off · ₹999"))
 
-    def test_trending_across_channels_upgrades_a_quiet_deal_to_urgent(self):
+    def test_trending_across_channels_upgrades_a_deal_and_to_max_only_when_it_saves_real_money(self):
         now = time.time()
-        self.web.redirects["/r/c"] = "https://www.flipkart.com/mouse/p/itmmouse1?pid=ACCMOUSE00000001"
-        text = f'boAt mouse @ ₹99 (MRP ₹1,999) <a href="{self.web.base}/r/c">buy</a>'
+        self.web.redirects["/r/c"] = "https://www.flipkart.com/earbuds/p/itmbuds1?pid=ACCBUDS000000001"
+        text = f'boAt Airdopes 141 @ ₹299 (MRP ₹4,990) <a href="{self.web.base}/r/c">buy</a>'
         monitor = self.monitor()
-        self.web.post("alpha", 1, text, now - 30)
-        monitor.cycle()
-        self.assertEqual([p["priority"] for p in self.web.pushes], [4])  # small saving: high, not urgent
-        self.web.post("beta", 1, text, now - 20)
-        monitor.cycle()
-        self.assertEqual(len(self.web.pushes), 1)
-        self.web.post("gamma", 1, text, now - 10)
-        monitor.cycle()
-        self.assertEqual([p["priority"] for p in self.web.pushes], [4, 5])
-        self.assertTrue(self.web.pushes[1]["title"].startswith("Now in 3 channels:"))
-        self.web.post("alpha", 2, text, now - 5)  # a re-post must not re-trigger it
-        monitor.cycle()
-        self.assertEqual(len(self.web.pushes), 2)
+        with self.flipkart_in_stock(299):
+            self.web.post("alpha", 1, text, now - 30)
+            monitor.cycle()
+            self.assertEqual([p["priority"] for p in self.web.pushes], [4])  # 94% off, under ₹20,000 saved: high
+            self.web.post("beta", 1, text, now - 20)
+            monitor.cycle()
+            self.assertEqual(len(self.web.pushes), 1)
+            self.web.post("gamma", 1, text, now - 10)
+            monitor.cycle()
+            self.assertEqual([p["priority"] for p in self.web.pushes], [4, 5])
+            self.assertTrue(self.web.pushes[1]["title"].startswith("Now in 3 channels:"))
+            self.web.post("alpha", 2, text, now - 5)  # a re-post must not re-trigger it
+            monitor.cycle()
+            self.assertEqual(len(self.web.pushes), 2)
+        # Copies say a deal is real, not that it is big: mukhwas at ₹9 rang at max priority three times
+        # on 2-4 Dec 2026. A few hundred rupees saved stays at high priority, however many channels post it.
+        self.web.redirects["/r/m"] = "https://www.amazon.in/dp/B0MUKHWAS1"
+        small = f'Uttam Mukhwas Combo Pack @ ₹9 (MRP ₹387) <a href="{self.web.base}/r/m">buy</a>'
+        for step, name in enumerate(("alpha", "beta", "gamma")):
+            self.web.post(name, 10 + step, small, now - 4 + step)
+            monitor.cycle()
+        self.assertEqual([p["priority"] for p in self.web.pushes], [4, 5, 4])
 
     def test_link_to_an_unknown_site_is_shown_quietly_with_a_warning(self):
         self.web.pages["/shop/oneplus"] = "<html><body>pay here</body></html>"
@@ -208,7 +227,8 @@ class EndToEnd(unittest.TestCase):
                       now - 22 * 60)
         # beta was read a minute ago, so a 22-minute-old post there is one the monitor already chose to skip... or old news.
         self.web.post("beta", 5, "Price error: Sony XM5 @ ₹400 (MRP ₹34,990)", now - 22 * 60)
-        stats = monitor.cycle()
+        with self.flipkart_in_stock(400):
+            stats = monitor.cycle()
         self.assertEqual(len(self.web.pushes), 1)
         self.assertEqual(self.web.pushes[0]["priority"], 5)
         self.assertIn("Nothing Phone (3a) Pro", self.web.pushes[0]["title"])
@@ -721,6 +741,34 @@ class EndToEnd(unittest.TestCase):
         # (Its usual price is now the middle of what was seen: ₹449 and ₹199.)
         self.assertEqual(last["priority"], 3)
         self.assertTrue(last["title"].startswith("Price drop: 97% off · ₹9 (was ₹324) — Uzox"), last["title"])
+
+    def test_a_catalogue_price_that_only_a_sold_out_variant_carries_is_not_pushed(self):
+        # A shop's catalogue gives each product its cheapest variant's price, in stock or not (two boAt
+        # dashcams "at ₹500" rang at max priority on 11 Dec 2026; whether that variant could be bought,
+        # nothing said).
+        self.settings.channels = []
+        self.settings.traps = []
+        self.settings.watchlist = [WatchItem(url=self.web.base + "/products.json?limit=250", label="Dashcams")]
+
+        def catalogue(price, available):
+            return json.dumps({"products": [{"id": 7, "title": "HIVE Dashcam F1 4K", "handle": "hive-f1", "variants": [
+                {"title": "Black", "price": f"{price}.00", "compare_at_price": "10999.00", "available": available},
+                {"title": "Grey", "price": "8999.00", "compare_at_price": "10999.00", "available": True}]}]})
+
+        self.web.pages["/products.json"] = catalogue(8999, True)
+        monitor = self.monitor()
+        monitor.cycle()
+        monitor.cycle()
+        self.web.pages["/products.json"] = catalogue(500, False)
+        with self.assertLogs("lootwatch", "INFO") as logs:
+            monitor.cycle()
+        self.assertEqual(self.deals(), [])
+        self.assertTrue(any("stock check: sold out at ₹500 on" in line and "not pushed | HIVE Dashcam F1 4K" in line
+                            for line in logs.output), logs.output)
+        self.web.pages["/products.json"] = catalogue(500, True)  # now it can be bought at that price
+        monitor.cycle()
+        self.assertEqual(len(self.deals()), 1)
+        self.assertIn("₹500", self.deals()[0]["title"])
 
     def test_a_product_back_after_a_month_is_compared_with_the_price_it_was_last_seen_at(self):
         self.settings.channels = []

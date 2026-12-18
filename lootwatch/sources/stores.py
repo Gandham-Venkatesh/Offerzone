@@ -544,6 +544,8 @@ def _shopify_products(data: Dict[str, Any], host: str) -> List[Offer]:
     The product's price is its cheapest variant's, whether or not that variant is in stock right
     now. Taking only the variants in stock would make the "price" jump whenever a small size or
     a cheaper colour sells out or comes back, and every such jump would look like a price change.
+    Whether that variant can be bought goes with it (``in_stock``): a price that only a sold-out
+    variant carries is recorded, never pushed.
     """
     offers: List[Offer] = []
     for item in data.get("products") or []:
@@ -557,9 +559,11 @@ def _shopify_products(data: Dict[str, Any], host: str) -> List[Offer]:
             continue
         cheapest = min(variants, key=lambda v: _number(v.get("price")))
         price = _number(cheapest.get("price"))
+        available = cheapest.get("available")
         offers.append(Offer(f"{host}:{item.get('id') or handle}", host, title.strip(), price,
                             _clean_mrp(price, _number(cheapest.get("compare_at_price"))),
-                            f"https://{host}/products/{handle}"))
+                            f"https://{host}/products/{handle}",
+                            in_stock=available if isinstance(available, bool) else None))
     return offers
 
 

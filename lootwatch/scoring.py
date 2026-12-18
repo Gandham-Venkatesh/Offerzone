@@ -1019,6 +1019,12 @@ def evaluate_tracked(title: str, price: float, usual: Optional[float], settings:
     tier = TIER_URGENT if drop >= settings.urgent_drop_pct else TIER_HIGH if drop >= middle else TIER_NORMAL
     if tier == TIER_URGENT and saving < settings.urgent_min_saving:
         tier = TIER_HIGH  # a big share of a small price: loud, but not max priority
+    # RED TAPE shoes "80-83% below their usual price", at the ₹1,400-2,300 they sell for most days, and
+    # Wrangler jeans were 9 of the 52 max-priority pushes of 28 Nov-18 Dec 2026: a fashion label's "usual"
+    # price is its list price. Loud, never max.
+    fashion_capped = fashion and tier == TIER_URGENT
+    if fashion_capped:
+        tier = TIER_HIGH
     if lowest_yet:
         # Ordinary priority: on 20-21 Nov it also fired for fashion at half its usual price (Red
         # Tape, Marks & Spencer), seven loud pushes in a night. Favourites still ring louder.
@@ -1036,6 +1042,8 @@ def evaluate_tracked(title: str, price: float, usual: Optional[float], settings:
         reason += f" (it has been as low as {fmt_inr(low)})"
         if tier < TIER_NORMAL:
             return None
+    if fashion_capped:
+        reason += " (clothing and shoes: their usual prices are list prices)"
     if tier > TIER_NORMAL and unreal_usual:
         tier, reason = TIER_NORMAL, reason + " (its usual price looks unreal for what it is)"
     if tier > TIER_NORMAL and (is_side_product(title) or is_spare(title)):
@@ -1259,9 +1267,11 @@ def _belied(parsed: ParsedText, discount: Optional[float] = None) -> bool:
 # Kurta", ₹100 against a list price of ₹2,499, rang at max priority on 21 Nov 2026): judged by its list
 # price alone, clothing comes at the ordinary priority. On the price tracker it is measured, not claimed.
 _CLOTHING = re.compile(
-    r"\b(?:kurtas?|kurtis?|sarees?|saris?|lehengas?|salwars?|dupattas?|t-?shirts?|tees|shirts?|jeans|trousers|pants"
-    r"|joggers|shorts|dress(?:es)?|gowns?|leggings|jackets?|hoodies?|sweatshirts?|sweaters?|blazers?|nighty"
-    r"|nightwear|night\s?suits?|pyjamas?|innerwear|briefs|boxers|bras?|socks|co-?ord\s+sets?|ethnic\s+wear)\b"
+    r"\b(?:kurtas?|kurtis?|sarees?|saris?|lehengas?|salwars?|dupattas?|t-?shirts?|tees|shirts?|jeans?|trousers|pants?"
+    r"|joggers|shorts|dress(?:es)?|gowns?|leggings|j[ae]ggings?|treggings?|tights|skirts?|palazzos?|capris?"
+    r"|jumpsuits?|blouses?|track\s?suits?|swim\s?suits?|jackets?|hoodies?|sweatshirts?|sweaters?|blazers?|nighty"
+    r"|night\s?wear|night\s?suits?|pyjamas?|briefs|boxers|bras?|socks|co-?ord\s+sets?"
+    r"|(?:inner|ethnic|swim|sports?|active|lounge|sleep|outer|winter|top|bottom)\s?wear)\b"
     r"(?!\s*(?:hangers?|racks?|stands?|organi[sz]ers?|storage|covers?|clips?|bags?|box(?:es)?|press|iron|printing"
     r"|printers?|stickers?|buttons?|stretchers?|dryers?))", re.I)  # "Shirt Hanger set" is no shirt
 

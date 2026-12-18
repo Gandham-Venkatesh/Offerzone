@@ -58,6 +58,10 @@ JOIN_RETRY_HOURS = 24
 # within seconds anyway. Asking every few seconds is kept for the marked ones, so that the login
 # stays well inside what Telegram allows however many channels it reads.
 PRIVATE_SLOW_SECONDS = 60.0
+# An invite-only channel read again after this long without a reading (a login Telegram ended, an
+# outage): what it posted meanwhile goes to the log, up to CATCH_UP_POSTS posts, none of it pushed.
+CATCH_UP_AFTER = 3600.0
+CATCH_UP_POSTS = 500  # sixteen days of a busy channel would be more; five requests of 100 each
 # How long Flipkart's answer on a product is kept: sold out stays sold out for half an hour, in stock
 # is believed for two minutes.
 STOCK_SOLD_OUT_MEMORY = 1800.0
@@ -144,6 +148,18 @@ def _first_line(text: str, limit: int = 70) -> str:
         if len(words) >= 2:
             return _clip(head, limit)
     return _clip(fallback, limit)
+
+
+def _saving(verdict: Verdict) -> Optional[float]:
+    """Rupees the deal saves, as far as its list price, its usual price or its stated discount tells."""
+    if verdict.price is None:
+        return None
+    reference = verdict.mrp or verdict.was
+    if reference and reference > verdict.price:
+        return reference - verdict.price
+    if verdict.discount and 0 < verdict.discount < 100:
+        return verdict.price * verdict.discount / (100 - verdict.discount)
+    return None
 
 
 class Monitor:
@@ -266,8 +282,11 @@ class Monitor:
         reading in the source's health (the fast reading does so once a minute, like a scan).
         """
         source = f"tg:+{code}"
+        previous_ok = self.db.last_ok(source)
         page, error = self.account.read(code, newer_only=True) if newer_only else self.account.read(code)
         if page is None:
+            if "Telegram ended the saved login" in error or "does not work any more" in error:
+                self._note_dead_login(error)
             failed = self.db.get(f"tg_join_fail:{code}")
             if failed and "has not joined" in error:
                 error = f"the Telegram login could not join it: {failed.partition(':')[2]}"
@@ -278,6 +297,10 @@ class Monitor:
                 self._count("source_failures")
             return error
         self._names[source] = f"{page.title} (invite-only)"
+        if self.db.get("tg_dead_noted"):
+            self.db.set("tg_dead_noted", "")  # the login works again: a next end of it is told at max priority
+        if code not in self._looked_at and previous_ok and time.time() - previous_ok > CATCH_UP_AFTER:
+            self._catch_up_look(code, page.title, previous_ok)
         if code not in self._looked_at and page.posts:
             # Once a run: how recent the channel's newest post is. A channel that posts twice a day and a
             # channel the login reads wrongly look the same in a log of alerts (26 Nov 2026).
@@ -290,6 +313,50 @@ class Monitor:
             self.db.set(f"tg_invite:{code}", chat)  # found by its chat id from now on, not its invite link
         self._take_channel_page(source, page.title, page, record=record)
         return ""
+
+    def _catch_up_look(self, code: str, title: str, since: float) -> None:
+        """What an invite-only channel posted while it could not be read, in the log with what the rules
+        make of each post; none is pushed, being old news. After the login Telegram ended on 2 Dec 2026,
+        this is how the loots missed meanwhile can be counted."""
+        try:
+            page, _ = self.account.read(code, limit=CATCH_UP_POSTS)
+        except TypeError:  # a reader that takes no limit
+            page, _ = self.account.read(code)
+        posts = [post for post in (page.posts if page else []) if post.ts and post.ts > since]
+        log.info("while %s was not read (since %s, %s): %d posts", title, _age(time.time() - since),
+                 time.strftime("%d %b %H:%M UTC", time.gmtime(since)), len(posts))
+        marked = self._is_loot_channel(f"tg:+{code}")
+        now = time.time()
+        for post in posts:
+            try:
+                verdict = evaluate_text(post.analysis_text, self.s, links=post.links, loot_channel=marked)
+            except Exception:
+                verdict = None
+            tier = TIER_NAMES.get(verdict.tier, str(verdict.tier)) if verdict else "--"
+            text = " ⏎ ".join(line.strip() for line in (post.text or "").splitlines() if line.strip())
+            log.info("missed while not read, %s: #%s %s | %s | %s", title, post.post_id, _age(now - post.ts), tier,
+                     text[:220])
+
+    def _note_dead_login(self, why: str) -> None:
+        """A login Telegram has ended leaves the invite-only channels unread until the owner makes a new
+        one. Said at max priority at once, and again every day at high priority until it is done: on 2
+        Dec 2026 it was one line in a quiet note, and Offerzone, DV Offers and PD Tricks went unread for
+        sixteen days."""
+        local = time.gmtime(time.time() + self.s.tz_offset_minutes * 60)
+        today = time.strftime("%Y-%m-%d", local)
+        last = self.db.get("tg_dead_noted")
+        if last == today:
+            return
+        names = ", ".join(self.s.private_names.get(code) or f"t.me/+{code}" for code in self._private)
+        sent = self.notifier.send_status(
+            "ACTION NEEDED: the Telegram login has ended",
+            f"{why}\n\nUntil there is a new login, these channels are NOT read: {names}.\n\n"
+            "Make a new one: python tools/telegram_login.py (on your laptop or in Termux), then paste the "
+            "session string it prints into the TG_SESSION secret on GitHub (Settings > Secrets and variables > "
+            "Actions). Never paste it anywhere else.",
+            priority=5 if not last else 4, tags=("rotating_light",))
+        if sent.ok or not self.notifier.configured:
+            self.db.set("tg_dead_noted", today)
 
     def _read_private_often(self) -> None:
         """The invite-only channels, read every TG_FAST_SECONDS through the Telegram account.
@@ -520,8 +587,8 @@ class Monitor:
 
     def _still_there(self, verdict: Verdict, item) -> Optional[Verdict]:
         """A price tracker's Flipkart drop, checked on Flipkart itself before it is pushed: sold out
-        there, or back at its old price, it is not pushed (and the log says so). When the page
-        cannot be read, or does not say, it is pushed as it is: a check must never cost a loot."""
+        there, or back at its old price, it is not pushed (and the log says so). Nor when Flipkart
+        cannot be asked or does not say: the owner found such drops sold out every time (18 Dec 2026)."""
         url = next((link for link in item.links if host_of(link).endswith("flipkart.com") and "/p/" in link), "")
         if not url:
             return verdict
@@ -544,19 +611,10 @@ class Monitor:
             log.info("stock check: in stock at %s | %s", fmt_inr(offer.price), name)
         else:
             self._count("stock_unknown")
-            self._unchecked(verdict, item.price, marked=False)
-            log.info("stock check: %s; pushed as it is | %s", "the page does not say" if offer is not None else
-                     f"could not read the page ({problem})", name)
+            log.info("stock check: %s; not pushed: stock that cannot be checked is taken for sold out | %s",
+                     "the page does not say" if offer is not None else f"could not read the page ({problem})", name)
+            return None
         return verdict
-
-    def _unchecked(self, verdict: Verdict, price: Optional[float], marked: bool) -> None:
-        """Flipkart did not say whether it has the product: the push says so, and a give-away price
-        that could not be checked comes at the ordinary priority (on Flipkart those were sold out,
-        nearly every one: a ₹1 detergent bar, a ₹5 sauce on 21-22 Nov 2026)."""
-        verdict.flags.append("stock not checked: Flipkart did not answer")
-        if not marked and price is not None and price <= self.s.loot_price:
-            verdict.tier = min(verdict.tier, TIER_NORMAL)
-            verdict.max_tier = min(verdict.max_tier, TIER_NORMAL)
 
     def _flipkart_offer(self, url: str) -> Tuple[Optional[Offer], str, str]:
         """What Flipkart's own page says of a product now: (offer or None, why not, when it was read
@@ -602,18 +660,18 @@ class Monitor:
         """A deal post's Flipkart product, looked at on Flipkart before it is pushed (as the price
         tracker's drops are). Sold out there: not pushed; from a channel the owner marked, pushed
         with a warning. Far dearer there than the post says, with no coupon or card named: over, not
-        pushed. In stock: the push says so, and at what price. A page that cannot be read changes
-        nothing: a check must never cost a loot."""
+        pushed. In stock: the push says so, and at what price. When Flipkart cannot be asked or does
+        not say, it is not pushed either: the owner found such loots sold out every time (18 Dec 2026),
+        and those from the channels marked "!" reach the owner's phone through Telegram itself."""
         verdict.stock_checked = True
         offer, problem, when = self._flipkart_offer(url)
         if offer is not None and offer.title:
             verdict.product_name = offer.title
         if offer is None or offer.in_stock is None:
             self._count("stock_unknown")
-            self._unchecked(verdict, verdict.price, marked)
-            log.info("stock check: %s; pushed as it is | %s", "the page does not say" if offer is not None else
-                     f"could not read the page ({problem})", name)
-            return verdict
+            log.info("stock check: %s; not pushed: stock that cannot be checked is taken for sold out | %s",
+                     "the page does not say" if offer is not None else f"could not read the page ({problem})", name)
+            return None
         if offer.in_stock is False:
             self._count("stock_sold_out")
             if not marked:
@@ -839,6 +897,13 @@ class Monitor:
                     info.last_age = 0.0
             verdict = evaluate_offer(offer.title, offer.price, offer.mrp, info, self.s,
                                      target=item.target, listing=listing, baseline=baseline)
+            if verdict and offer.in_stock is False:
+                # The store says this price cannot be paid: only a sold-out variant carries it. Not
+                # marked as reported either, so that it rings once it can be bought at that price.
+                self._count("stock_sold_out")
+                log.info("stock check: sold out at %s on %s, not pushed | %s", fmt_inr(offer.price), offer.store,
+                         offer.title[:90])
+                verdict = None
             if baseline or verdict:
                 self.db.mark_quiet(offer.key, offer.price, alerted=bool(verdict))  # this price is no longer news
             if not verdict:
@@ -1125,6 +1190,10 @@ class Monitor:
                     # and never past what this post's link and wording allow. Copy-paste across
                     # channels is also how scam posts spread.
                     raised = min(verdict.max_tier, prev_tier + 1)
+                    if raised == TIER_URGENT and (_saving(verdict) or 0.0) < self.s.urgent_min_saving:
+                        # Copies say a deal is real, not that it is big: max priority needs the rupees it
+                        # needs anywhere else (mukhwas at ₹9 rang at max priority three times on 2-4 Dec 2026).
+                        raised = TIER_HIGH
                     raised = raised if raised > prev_tier else 0
                 if not (cheaper or louder or raised):
                     self._count("duplicates")
