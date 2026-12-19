@@ -281,6 +281,21 @@ def _flag(name: str, default: bool) -> bool:
     return _get(name, "1" if default else "0").lower() in ("1", "true", "yes", "on")
 
 
+def _hours(name: str, default: Optional[Tuple[int, int]]) -> Optional[Tuple[int, int]]:
+    """"22-9": from 22:00 to 09:00 local time; "off": never."""
+    value = _get(name, "")
+    if not value:
+        return default
+    if value.lower() in ("off", "none", "no", "0"):
+        return None
+    match = re.fullmatch(r"(\d{1,2})\s*-\s*(\d{1,2})", value)
+    if not match or int(match.group(1)) > 24 or int(match.group(2)) > 24:
+        log.warning("%s: cannot read %r (write it like 22-9, or off); using %s", name, value,
+                    "-".join(map(str, default)) if default else "off")
+        return default
+    return int(match.group(1)), int(match.group(2))
+
+
 @dataclass
 class Settings:
     ntfy_server: str = "https://ntfy.sh"
@@ -320,6 +335,9 @@ class Settings:
 
     startup_note: bool = True  # one "monitor started" push the first time a state file is used
     heartbeat_hour: int = 9  # local hour for the daily "still alive" note; -1 turns it off
+    # Local hours (from, until) when notes about the monitor itself never ring: a page that cannot be read
+    # is not worth waking up for. Loot alerts are not affected. None: no such hours.
+    quiet_hours: Optional[Tuple[int, int]] = (22, 9)
     tz_offset_minutes: int = 330  # IST
     healthcheck_url: str = ""
 
@@ -396,6 +414,7 @@ class Settings:
             daily_alert_limit=int(_num("DAILY_ALERT_LIMIT", 200)),
             startup_note=_flag("STARTUP_NOTE", True),
             heartbeat_hour=int(_num("HEARTBEAT_HOUR", 9)),
+            quiet_hours=_hours("QUIET_HOURS", (22, 9)),
             tz_offset_minutes=int(_num("TZ_OFFSET_MINUTES", 330)),
             healthcheck_url=_get("HEALTHCHECK_URL", ""),
             use_channels=_flag("USE_CHANNELS", True),

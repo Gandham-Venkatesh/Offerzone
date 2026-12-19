@@ -96,6 +96,7 @@ jobs:
       LATE_POST_MIN: ${{ vars.LATE_POST_MIN }}
       DAILY_ALERT_LIMIT: ${{ vars.DAILY_ALERT_LIMIT }}
       HEARTBEAT_HOUR: ${{ vars.HEARTBEAT_HOUR }}
+      QUIET_HOURS: ${{ vars.QUIET_HOURS }}
       EXTRA_STORE_DOMAINS: ${{ vars.EXTRA_STORE_DOMAINS }}
       SITE_GAPS: ${{ vars.SITE_GAPS }}
       CHECK_INTERVAL: ${{ vars.CHECK_INTERVAL }}

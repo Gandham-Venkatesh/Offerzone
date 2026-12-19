@@ -703,7 +703,8 @@ class InTheMonitor(unittest.TestCase):
         self.addCleanup(self.web.stop)
         folder = tempfile.mkdtemp()
         self.settings = Settings(ntfy_server=self.web.base, ntfy_topic="t", telegram_base_url=self.web.base + "/s",
-                                 interval=15, heartbeat_hour=-1, startup_note=False, db_path=os.path.join(folder, "s.db"))
+                                 interval=15, heartbeat_hour=-1, startup_note=False, db_path=os.path.join(folder, "s.db"),
+                                 quiet_hours=None)
         self.settings.private_channels = ["7rHGiXC8TnsxN2I9"]
         self.account = FakeAccount()
 
@@ -884,6 +885,33 @@ class InTheMonitor(unittest.TestCase):
         monitor._dead_note_tried -= 86400
         monitor._scan_private("7rHGiXC8TnsxN2I9", time.time() + 30)
         self.assertEqual([push["priority"] for push in self.web.pushes], [5, 4, 5])
+
+    def test_the_reminder_about_an_ended_login_never_rings_at_night(self):
+        # It rang at high priority at 00:00 IST on 20 Dec 2026.
+        self.settings.quiet_hours = (22, 9)
+        self.settings.private_names = {"7rHGiXC8TnsxN2I9": "Offerzone"}
+        dead = "Telegram ended the saved login (AuthKeyDuplicatedError)"
+        monitor = self.monitor()
+
+        def at(day, hour, minute=0):  # a moment, India time
+            return time.mktime((2026, 12, day, hour, minute, 0, 0, 0, 0)) - time.timezone - 330 * 60
+
+        monitor._note_dead_login(dead, now=at(19, 23, 30))  # found at night: said, quietly
+        monitor._note_dead_login(dead, now=at(19, 23, 45))
+        monitor._note_dead_login(dead, now=at(20, 3, 0))
+        self.assertEqual([p["priority"] for p in self.web.pushes], [2])
+        monitor._note_dead_login(dead, now=at(20, 9, 0))  # in the morning: loudly
+        monitor._note_dead_login(dead, now=at(20, 15, 0))
+        monitor._note_dead_login(dead, now=at(21, 0, 0))  # not at midnight
+        monitor._note_dead_login(dead, now=at(21, 6, 0))
+        self.assertEqual([p["priority"] for p in self.web.pushes], [2, 5])
+        monitor._note_dead_login(dead, now=at(21, 9, 5))  # the next morning's reminder
+        self.assertEqual([p["priority"] for p in self.web.pushes], [2, 5, 4])
+        # Found in the day, it is said loudly at once.
+        monitor.db.set("tg_dead_noted", "")
+        monitor.db.set("tg_dead_quiet", "")
+        monitor._note_dead_login(dead, now=at(22, 14, 0))
+        self.assertEqual([p["priority"] for p in self.web.pushes], [2, 5, 4, 5])
 
     def test_what_a_channel_posted_while_it_could_not_be_read_is_logged_not_pushed(self):
         monitor = self.monitor()

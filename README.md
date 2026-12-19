@@ -442,8 +442,9 @@ the two channels with the others. What to know:
 - Only the scan runs on main use the login, never a check or a test. Telegram ends a login that is
   used from two places at the same moment (it did on 2 December 2026, when three runs scanned at
   once; see "GitHub Actions" above). If it ever happens, your phone gets **"ACTION NEEDED: the
-  Telegram login has ended"** at max priority, and again every day until it is fixed: run step 3
-  again and replace `TG_SESSION`. Once the new login works, the log lists what each invite-only
+  Telegram login has ended"** at max priority, and again every morning until it is fixed (found
+  in the quiet hours, it comes silently at once and loudly in the morning): run step 3 again and
+  replace `TG_SESSION`. Once the new login works, the log lists what each invite-only
   channel posted while it was not read ("missed while not read, ..."), none of it pushed.
 - If the session string ever leaks, end it in Telegram: *Settings → Devices*, then make a new one.
 - The two channels are found in the login's own chat list by the name `channels.txt` gives them
@@ -531,6 +532,7 @@ python -m lootwatch               # scan forever
 | `SITE_GAPS` | – | Seconds between two requests to a site, e.g. `flipkart.com=3-5,t.me=0.5-1`. Slower is always safe |
 | `LOOP_SECONDS` | `840` | GitHub Actions only: how long one run scans before it hands over |
 | `HEARTBEAT_HOUR` | `9` | Daily "still running" note (India time). `-1` turns it off |
+| `QUIET_HOURS` | `22-9` | Hours (India time) when no note about the monitor itself rings, e.g. a store's pages unreadable or the Telegram login reminder; loot alerts are not affected. `off`: none |
 | `HEALTHCHECK_URL` | – | A [healthchecks.io](https://healthchecks.io) ping URL; it alerts you if scans stop |
 | `TG_API_ID` / `TG_API_HASH` / `TG_SESSION` | – | Secrets: the Telegram login for invite-only channels (see "Invite-only channels") |
 | `TG_FAST_SECONDS` | 5 | Seconds between two readings of the invite-only channels through that login (0: once a scan) |
@@ -544,14 +546,22 @@ python -m lootwatch               # scan forever
 
 ## It tells you when it is not working
 
+Notes about the monitor itself never ring in the quiet hours (`QUIET_HOURS`, 22:00 to 09:00 India
+time): they arrive silently. Loot alerts are not affected. (At 00:00 IST on 20 Dec 2026 a reminder
+rang at high priority, and you, woken for a loot, found a note about the monitor.)
+
 - **"Loot monitor started"** after the first scan that can reach your phone.
-- **"Loot monitor is blind"** (high priority) when not one deal channel or feed could be read for
-  three scans in a row, whether they failed, refused or hung; "recovered" when they return.
-- **"Store pages unreadable (site)"** (high priority) when no watched page of a store could be
-  read for ten scans in a row, and "readable again" when that ends.
-- Any single source that fails ten scans in a row is reported once, with the reason, and again
-  only after it has worked in between. A listing whose products still load but no longer show
-  list prices counts as failing: the floor rules cannot work without them.
+- **"Loot monitor is blind"** (high priority by day) when not one deal channel or feed could be
+  read for three scans in a row, whether they failed, refused or hung; "recovered" (silent) when
+  they return.
+- **"Store pages unreadable (site)"** (low priority, silent) when no watched page of a store could
+  be read for ten scans in a row, and "readable again" (min priority) when that ends. Once a day at
+  most for each store: shops that answer "too many requests" (HTTP 429) for a while and then answer
+  again made some fifty notes a day on 17-19 Dec 2026, high priority and nights included. They come
+  back by themselves.
+- Any single source that fails ten scans in a row is reported once, silently, with the reason, and
+  again only after it has worked in between and a day has passed. A listing whose products still
+  load but no longer show list prices counts as failing: the floor rules cannot work without them.
 - A daily summary: scans done, posts read, alerts sent, sources working, failing or not read yet.
 - Undelivered alerts are kept and retried for 30 minutes, then given up (a late loot alert is
   noise). On GitHub Actions the run that had to give one up ends with an error and shows as

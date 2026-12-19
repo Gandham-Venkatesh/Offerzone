@@ -1267,8 +1267,8 @@ def _belied(parsed: ParsedText, discount: Optional[float] = None) -> bool:
 # Kurta", ₹100 against a list price of ₹2,499, rang at max priority on 21 Nov 2026): judged by its list
 # price alone, clothing comes at the ordinary priority. On the price tracker it is measured, not claimed.
 _CLOTHING = re.compile(
-    r"\b(?:kurtas?|kurtis?|sarees?|saris?|lehengas?|salwars?|dupattas?|t-?shirts?|tees|shirts?|jeans?|trousers|pants?"
-    r"|joggers|shorts|dress(?:es)?|gowns?|leggings|j[ae]ggings?|treggings?|tights|skirts?|palazzos?|capris?"
+    r"\b(?:kurtas?|kurtis?|sarees?|saris?|lehengas?|salwars?|dupattas?|t-?shirts?|tees|shirts?|jeans?|trousers?|pants?"
+    r"|joggers|shorts|dress(?:es)?|gowns?|leggings?|j[ae]ggings?|treggings?|tights|skirts?|palazzos?|capris?"
     r"|jumpsuits?|blouses?|track\s?suits?|swim\s?suits?|jackets?|hoodies?|sweatshirts?|sweaters?|blazers?|nighty"
     r"|night\s?wear|night\s?suits?|pyjamas?|briefs|boxers|bras?|socks|co-?ord\s+sets?"
     r"|(?:inner|ethnic|swim|sports?|active|lounge|sleep|outer|winter|top|bottom)\s?wear)\b"

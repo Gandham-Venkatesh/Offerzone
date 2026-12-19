@@ -29,6 +29,7 @@ class EndToEnd(unittest.TestCase):
         self.settings = Settings(
             ntfy_server=self.web.base, ntfy_topic="test-topic", telegram_base_url=self.web.base + "/s",
             interval=15, heartbeat_hour=-1, startup_note=False, db_path=self.db_path,
+            quiet_hours=None,  # the same at any hour a test runs; see the tests of the quiet hours
         )
         self.settings.traps = load_traps(traps)
         self.settings.channels = ["alpha", "beta", "gamma"]
@@ -407,7 +408,28 @@ class EndToEnd(unittest.TestCase):
         self.assertEqual(len(self.web.pushes), 1, "the alarm must not repeat every cycle")
         self.web.status_for.clear()
         monitor.cycle()
-        self.assertEqual(self.web.pushes[-1]["title"], "Loot monitor recovered")
+        self.assertEqual((self.web.pushes[-1]["title"], self.web.pushes[-1]["priority"]), ("Loot monitor recovered", 2))
+
+    def test_in_the_quiet_hours_no_note_about_the_monitor_rings(self):
+        # 00:00 IST on 20 Dec 2026: the owner, woken by the phone, expected a loot.
+        self.settings.quiet_hours = (0, 24)  # all day long, for this test
+        for name in self.settings.channels:
+            self.web.status_for[f"/s/{name}"] = 500
+        monitor = self.monitor()
+        for _ in range(BLIND_STREAK):
+            monitor.cycle()
+        self.assertEqual([(p["title"], p["priority"]) for p in self.web.pushes], [("Loot monitor is blind", 2)])
+        # Loot alerts are not touched by it.
+        self.web.status_for.clear()
+        self.web.post("alpha", 1, "Price error!! Sony XM5 @ ₹400 (MRP ₹34,990)", time.time() - 10)
+        monitor.cycle()
+        self.assertEqual(self.deals()[-1]["priority"], 5)
+        for hours, hour, quiet in (((22, 9), 23, True), ((22, 9), 3, True), ((22, 9), 9, False), ((22, 9), 15, False),
+                                   ((1, 6), 2, True), ((1, 6), 6, False), (None, 3, False), ((5, 5), 5, False)):
+            self.settings.quiet_hours = hours
+            at = time.mktime((2026, 12, 20, 0, 0, 0, 0, 0, 0)) - time.timezone + hour * 3600 - 330 * 60
+            with self.subTest(hours=hours, hour=hour):
+                self.assertEqual(monitor._quiet_now(at), quiet)
 
     def test_blind_alarm_also_fires_when_sources_hang_instead_of_failing(self):
         class Hanging(Fetcher):
@@ -455,7 +477,13 @@ class EndToEnd(unittest.TestCase):
         self.web.no_preview.add("ghost")
         for _ in range(FAIL_STREAK_NOTE):
             restarted.cycle()
+        # Back at work, then broken again the same day: once a day is enough (a shop refusing requests now
+        # and then made a note every hour or two, 17-19 Dec 2026).
+        self.assertEqual(self.titles(), ["1 source(s) stopped working"])
+        self.sql(restarted, "UPDATE kv SET value = ? WHERE key = 'told:tg:ghost'", str(int(time.time() - 86401)))
+        restarted.cycle()
         self.assertEqual(self.titles(), ["1 source(s) stopped working"] * 2)
+        self.assertEqual({p["priority"] for p in self.web.pushes}, {2}, "never rings")
 
     def test_whole_store_unreadable_raises_one_alarm_and_one_all_clear(self):
         self.settings.channels = []
@@ -472,12 +500,30 @@ class EndToEnd(unittest.TestCase):
         for _ in range(5):
             monitor.cycle()
         self.assertEqual(self.titles(), ["Loot monitor: store pages unreadable (127.0.0.1)"])
-        self.assertEqual(self.web.pushes[0]["priority"], 4)
+        self.assertEqual(self.web.pushes[0]["priority"], 2, "a store's pages come back by themselves: never rings")
         self.assertIn("HTTP 500", self.web.pushes[0]["message"])
         self.web.status_for.clear()
         monitor.cycle()
         monitor.cycle()
         self.assertEqual(self.titles()[1:], ["Loot monitor: 127.0.0.1 is readable again"])
+        self.assertEqual(self.web.pushes[1]["priority"], 1)
+        # Unreadable again the same day (shops refusing requests now and then, 17-19 Dec 2026): no note,
+        # and none when it is back either.
+        self.web.status_for["/laptops"] = self.web.status_for["/phones"] = 500
+        for _ in range(SITE_FAIL_STREAK + 1):
+            monitor.cycle()
+        self.assertEqual(monitor.db.get("sitealarm:127.0.0.1")[:1], "-", "in trouble, without a note")
+        self.web.status_for.clear()
+        monitor.cycle()
+        monitor.cycle()
+        self.assertEqual(monitor.db.get("sitealarm:127.0.0.1"), "0")
+        self.assertEqual(len(self.web.pushes), 2)
+        # A day later it is told again.
+        self.sql(monitor, "UPDATE kv SET value = ? WHERE key = 'sitetold:127.0.0.1'", str(int(time.time() - 86401)))
+        self.web.status_for["/laptops"] = self.web.status_for["/phones"] = 500
+        for _ in range(SITE_FAIL_STREAK + 1):
+            monitor.cycle()
+        self.assertEqual(self.titles()[2:], ["Loot monitor: store pages unreadable (127.0.0.1)"])
 
     def test_refused_site_is_left_alone_instead_of_hammered(self):
         self.settings.channels = ["alpha"]

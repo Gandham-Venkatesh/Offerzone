@@ -1023,7 +1023,8 @@ class TheDaysNoise(unittest.TestCase):
         # Garments named in the singular, and kinds the list once lacked.
         for title in ("Wrangler Men's Tall Premium Performance Cowboy-Cut Slim-Fit Jean", "Men's Regular Fit Track Pant",
                       "Marks & Spencer Solid Skinny Fit Treggings", "Women's Jeggings Pack of 2", "Women A-Line Skirt",
-                      "Speedo Girls' Swimsuit", "Men's Sportswear Tracksuit"):
+                      "Speedo Girls' Swimsuit", "Men's Sportswear Tracksuit",
+                      "ishin Pratidin Solid Trouser"):  # rang at max priority, "now in 3 channels", 19 Dec 2026
             with self.subTest(title=title):
                 self.assertEqual(evaluate_stated(title, "", 199, 2999, self.s).tier, TIER_NORMAL)
         # ...and things that are not garments are not caught by it.

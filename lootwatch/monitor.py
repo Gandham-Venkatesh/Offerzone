@@ -12,7 +12,7 @@ import os
 import re
 import threading
 import time
-from typing import Dict, List, Optional, Set, Tuple
+from typing import Dict, List, Optional, Sequence, Set, Tuple
 from urllib.parse import urlsplit, urlunsplit
 
 import requests
@@ -75,6 +75,10 @@ TRACKER_MEMORY = 6 * 3600  # how long what the tracker said about a product coun
 FAIL_STREAK_NOTE = 10  # scans in a row before a source is reported as broken
 BLIND_STREAK = 3  # scans in a row without reading a single deal source before the "blind" alarm
 SITE_FAIL_STREAK = 10  # scans in a row without reading any watched page of a store before saying so
+# A store or a source that keeps failing and working again is told about once a day at most: shops answering
+# "too many requests" (HTTP 429) for a while, then answering again, made some fifty notes a day on 17-19 Dec
+# 2026, nights included. They come back by themselves.
+HEALTH_NOTE_EVERY = 86400.0
 _TAGS = {TIER_URGENT: ["rotating_light"], TIER_HIGH: ["fire"], TIER_NORMAL: ["label"]}
 
 
@@ -298,8 +302,9 @@ class Monitor:
                 self._count("source_failures")
             return error
         self._names[source] = f"{page.title} (invite-only)"
-        if self.db.get("tg_dead_noted"):
+        if self.db.get("tg_dead_noted") or self.db.get("tg_dead_quiet"):
             self.db.set("tg_dead_noted", "")  # the login works again: a next end of it is told at max priority
+            self.db.set("tg_dead_quiet", "")
         if code not in self._looked_at and previous_ok and time.time() - previous_ok > CATCH_UP_AFTER:
             self._catch_up_look(code, page.title, previous_ok)
         if code not in self._looked_at and page.posts:
@@ -338,27 +343,54 @@ class Monitor:
             log.info("missed while not read, %s: #%s %s | %s | %s", title, post.post_id, _age(now - post.ts), tier,
                      text[:220])
 
-    def _note_dead_login(self, why: str) -> None:
+    def _quiet_now(self, now: Optional[float] = None) -> bool:
+        """Within the owner's quiet hours (QUIET_HOURS, local time)?"""
+        if not self.s.quiet_hours:
+            return False
+        start, end = self.s.quiet_hours
+        hour = time.gmtime((now or time.time()) + self.s.tz_offset_minutes * 60).tm_hour
+        if start == end:
+            return False
+        return start <= hour < end if start < end else (hour >= start or hour < end)
+
+    def _status(self, title: str, message: str, priority: int = 2,
+                tags: Sequence[str] = ("information_source",), quiet: Optional[bool] = None):
+        """A note about the monitor itself. None rings in the quiet hours: the reminder about the ended
+        Telegram login rang at high priority at 00:00 IST on 20 Dec 2026, and the owner, woken for a
+        loot, found a note about a shop's pages."""
+        if priority > 2 and (self._quiet_now() if quiet is None else quiet):
+            priority = 2
+        return self.notifier.send_status(title, message, priority=priority, tags=tags)
+
+    def _note_dead_login(self, why: str, now: Optional[float] = None) -> None:
         """A login Telegram has ended leaves the invite-only channels unread until the owner makes a new
-        one. Said at max priority at once, and again every day at high priority until it is done: on 2
-        Dec 2026 it was one line in a quiet note, and Offerzone, DV Offers and PD Tricks went unread for
-        sixteen days."""
-        local = time.gmtime(time.time() + self.s.tz_offset_minutes * 60)
-        today = time.strftime("%Y-%m-%d", local)
-        last = self.db.get("tg_dead_noted")
-        if last == today or time.time() - self._dead_note_tried < 600:
-            return  # told today already, or tried a moment ago (ntfy not answering): every read would try again
-        self._dead_note_tried = time.time()
+        one. Said at max priority, then every morning at high priority until it is done: on 2 Dec 2026
+        it was one line in a quiet note, and Offerzone, DV Offers and PD Tricks went unread for sixteen
+        days. Never loud in the quiet hours: found then, it is said quietly at once and loudly in the
+        morning, and the daily reminder comes in the morning too (not at midnight, as on 20 Dec 2026)."""
+        now = now or time.time()
+        if now - self._dead_note_tried < 600:
+            return  # tried a moment ago (ntfy not answering): every read would try again
+        # A reminder day starts when the quiet hours end.
+        morning = self.s.quiet_hours[1] if self.s.quiet_hours else 0
+        day = time.strftime("%Y-%m-%d", time.gmtime(now + self.s.tz_offset_minutes * 60 - morning * 3600))
+        last = self.db.get("tg_dead_noted")  # the day of the last loud note
+        if last == day:
+            return
+        quiet = self._quiet_now(now)
+        if quiet and (last or self.db.get("tg_dead_quiet")):
+            return  # the owner knows: the next reminder comes in the morning
+        self._dead_note_tried = now
         names = ", ".join(self.s.private_names.get(code) or f"t.me/+{code}" for code in self._private)
-        sent = self.notifier.send_status(
+        sent = self._status(
             "ACTION NEEDED: the Telegram login has ended",
             f"{why}\n\nUntil there is a new login, these channels are NOT read: {names}.\n\n"
             "Make a new one: python tools/telegram_login.py (on your laptop or in Termux), then paste the "
             "session string it prints into the TG_SESSION secret on GitHub (Settings > Secrets and variables > "
             "Actions). Never paste it anywhere else.",
-            priority=5 if not last else 4, tags=("rotating_light",))
+            priority=5 if not last else 4, tags=("rotating_light",), quiet=quiet)
         if sent.ok or not self.notifier.configured:
-            self.db.set("tg_dead_noted", today)
+            self.db.set("tg_dead_quiet" if quiet else "tg_dead_noted", day)
 
     def _read_private_often(self) -> None:
         """The invite-only channels, read every TG_FAST_SECONDS through the Telegram account.
@@ -1387,27 +1419,37 @@ class Monitor:
                 log.warning("failing source: %s, %d checks in a row: %s", self._display(source), streak, error or "?")
 
     def _site_checks(self) -> None:
-        """One clear alarm when a whole store stops answering, instead of a trickle of page notes."""
+        """One note when a whole store stops answering, instead of a trickle of page notes. It never
+        rings (low priority), and comes once a day at most for each store: such a store answers again by
+        itself, and on 17-19 Dec 2026 shops refusing requests rang some fifty times a day, nights included.
+        A store in trouble again the same day is marked as such without a note ("-" before the time)."""
+        now = time.time()
         for host, outcomes in self._site_scan.items():
             if any(ok for ok, _ in outcomes):
                 self.db.set(f"sitefail:{host}", 0)
-                if self.db.get(f"sitealarm:{host}", "0") not in ("", "0"):
+                alarm = self.db.get(f"sitealarm:{host}", "0")
+                if alarm not in ("", "0"):
                     self.db.set(f"sitealarm:{host}", 0)
-                    self.notifier.send_status(f"Loot monitor: {host} is readable again",
-                                              f"The watched pages on {host} are being read again.",
-                                              priority=3, tags=("white_check_mark",))
+                    if not alarm.startswith("-"):
+                        self._status(f"Loot monitor: {host} is readable again",
+                                     f"The watched pages on {host} are being read again.",
+                                     priority=1, tags=("white_check_mark",))
                 continue
             streak = self.db.incr(f"sitefail:{host}")
             if streak >= SITE_FAIL_STREAK and self.db.get(f"sitealarm:{host}", "0") in ("", "0"):
                 reason = collections.Counter(why for _, why in outcomes).most_common(1)[0][0]
-                sent = self.notifier.send_status(
-                    f"Loot monitor: store pages unreadable ({host})",
-                    f"No watched page on {host} could be read in the last {streak} scans, so a price error there "
-                    f"cannot be seen right now.\nLast reason: {reason}",
-                    priority=4, tags=("warning",),
-                )
-                if sent.ok or not self.notifier.configured:
-                    self.db.set(f"sitealarm:{host}", int(time.time()))
+                if now - float(self.db.get(f"sitetold:{host}", "0") or 0) >= HEALTH_NOTE_EVERY:
+                    sent = self._status(
+                        f"Loot monitor: store pages unreadable ({host})",
+                        f"No watched page on {host} could be read in the last {streak} scans, so a price error "
+                        f"there cannot be seen right now. It usually comes back by itself.\nLast reason: {reason}",
+                        priority=2, tags=("warning",),
+                    )
+                    if sent.ok or not self.notifier.configured:
+                        self.db.set(f"sitealarm:{host}", int(now))
+                        self.db.set(f"sitetold:{host}", int(now))
+                else:
+                    self.db.set(f"sitealarm:{host}", -int(now))
                 log.error("no watched page on %s has been readable for %d scans: %s", host, streak, reason)
 
     def _health_checks(self) -> None:
@@ -1425,7 +1467,7 @@ class Monitor:
                     str(rows[s][6]) if s in rows and rows[s][3] else "not reached in the time a scan allows" for s in feeds
                 )
                 detail = "; ".join(f"{count}× {error}" for error, count in errors.most_common(3))
-                sent = self.notifier.send_status(
+                sent = self._status(
                     "Loot monitor is blind",
                     f"None of the {len(feeds)} deal sources could be read in the last {blind_scans} scans, so "
                     f"nothing posted there can be caught right now.\n{detail}",
@@ -1436,12 +1478,12 @@ class Monitor:
             log.error("no deal source has been readable for %d scans - the monitor is blind", blind_scans)
         elif self.db.get("blind_notified", "0") not in ("", "0") and feeds:
             self.db.set("blind_notified", 0)
-            self.notifier.send_status("Loot monitor recovered", "Deal sources are readable again.", priority=3,
-                                      tags=("white_check_mark",))
+            self._status("Loot monitor recovered", "Deal sources are readable again.", priority=2,
+                         tags=("white_check_mark",))
 
         # 2. Individual sources that have crossed the "this is broken" line: reported once, and
-        #    again only after they have worked in between. Pages of a store that is unreadable as
-        #    a whole are covered by that store's own alarm.
+        #    again only after they have worked in between and a day has passed. Pages of a store
+        #    that is unreadable as a whole are covered by that store's own note.
         broken = []
         for source in sorted(self._all_sources()):
             row = rows.get(source)
@@ -1452,11 +1494,13 @@ class Monitor:
                 self.db.set(f"reported:{source}", "")
             elif row[3] >= FAIL_STREAK_NOTE and not reported:
                 host = self._watch_hosts.get(source)
-                if host is None or self.db.get(f"sitealarm:{host}", "0") in ("", "0"):
+                told = float(self.db.get(f"told:{source}", "0") or 0)
+                if (host is None or self.db.get(f"sitealarm:{host}", "0") in ("", "0")) \
+                        and now - told >= HEALTH_NOTE_EVERY:
                     broken.append(row)
         if broken and not blind:
             listing = "\n".join(f"• {self._display(row[0])}: {row[6]}" for row in broken[:12])
-            sent = self.notifier.send_status(
+            sent = self._status(
                 f"{len(broken)} source(s) stopped working",
                 f"Failed {FAIL_STREAK_NOTE} checks in a row:\n{listing}\n\nRun the doctor command for details.",
                 priority=2, tags=("warning",),
@@ -1464,6 +1508,7 @@ class Monitor:
             if sent.ok or not self.notifier.configured:
                 for row in broken:
                     self.db.set(f"reported:{row[0]}", int(now))
+                    self.db.set(f"told:{row[0]}", int(now))
 
         # 3. Dead-man's switch: an outside service notices if these pings ever stop.
         if self.s.healthcheck_url and not blind and now - self._last_ping >= 55:
@@ -1504,7 +1549,7 @@ class Monitor:
         )
         if failing:
             message += "\n" + "\n".join(f"• {self._display(r[0])}: {r[6]}" for r in failing[:8])
-        self.notifier.send_status("Loot monitor is running", message, priority=2, tags=("green_heart",))
+        self._status("Loot monitor is running", message, priority=2, tags=("green_heart",))
         self.db.set("heartbeat_at", int(time.time()))
         self.db.set("hb:cycles", 0)
         self.db.set("hb:posts", 0)
@@ -1518,7 +1563,7 @@ class Monitor:
         rows = {row[0]: row for row in self.db.health_rows()}
         feeds = self._feed_sources()
         working = sum(1 for s in feeds if s in rows and rows[s][3] == 0)
-        sent = self.notifier.send_status(
+        sent = self._status(
             "Loot monitor started",
             f"First scan done: {working} of {len(feeds)} deal sources readable, "
             f"{len(self.s.watchlist)} watchlist pages, {len(self.s.traps)} traps.\n"
